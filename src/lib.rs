@@ -7,7 +7,7 @@
 //! | Middleware           | Module              | Description                                |
 //! |----------------------|---------------------|--------------------------------------------|
 //! | CORS                 | `tower_http::cors`  | Cross-Origin Resource Sharing headers      |
-//! | Compression          | `tower_http`        | Gzip/Brotli/Deflate response compression   |
+//! | Compression          | `compression`       | Gzip/deflate, wraps a Toxi handler         |
 //! | Logger               | [`logger`]          | Request/response logging                   |
 //! | Rate Limiter         | [`rate_limit`]      | Token-bucket rate limiting                 |
 //! | Timeout              | [`timeout`]         | Request deadline enforcement               |
@@ -33,7 +33,11 @@
 //! ```
 
 /// Re-export commonly used tower-http middleware.
+// tower-http's CompressionLayer changes the body type, so it cannot wrap a
+// Toxi handler. Kept for use with ServiceBuilder below the framework; `Compress`
+// is the one that works in a Toxi stack.
 pub use tower_http::compression::CompressionLayer;
+pub use compression::{Compress, CompressLayer};
 pub use tower_http::cors::{CorsLayer, Any};
 
 /// Request/response logging middleware.
@@ -62,6 +66,10 @@ pub mod cache;
 
 /// Metrics collection middleware (request duration, counts).
 pub mod metrics;
+
+/// Response compression that works inside a Toxi stack.
+pub mod compression;
+
 
 pub use logger::LoggerLayer;
 pub use request_id::{RequestIdLayer, RequestIdMiddleware};

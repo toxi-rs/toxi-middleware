@@ -2446,8 +2446,6 @@ dependencies = [
 [[package]]
 name = "toxi-macros"
 version = "3.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff112a183be926e8b9e8c1e3f0ed1721fc08cbf234a1e1dd8e357b74b67163cb"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2461,6 +2459,7 @@ dependencies = [
  "base64",
  "bytes",
  "chrono",
+ "flate2",
  "http 1.6.0",
  "http-body-util",
  "hyper",
