@@ -31,8 +31,11 @@ pub struct RateLimiter {
     db: Option<Arc<dyn Database>>,
     config: RateLimitConfig,
     // Sharded in-memory cache: identifier -> ordered request timestamps.
-    shards: Vec<Arc<RwLock<HashMap<String, VecDeque<i64>>>>>,
+    shards: Vec<Shard>,
 }
+
+// one shard: key -> ordered timestamps
+type Shard = Arc<RwLock<HashMap<String, VecDeque<i64>>>>;
 
 /// Lock shard count. Sixteen shards keep per-shard contention negligible
 /// at typical concurrency while adding no measurable lookup cost.
@@ -57,13 +60,13 @@ impl RateLimiter {
         }
     }
 
-    fn empty_shards() -> Vec<Arc<RwLock<HashMap<String, VecDeque<i64>>>>> {
+    fn empty_shards() -> Vec<Shard> {
         (0..SHARD_COUNT)
             .map(|_| Arc::new(RwLock::new(HashMap::new())))
             .collect()
     }
 
-    fn shard(&self, key: &str) -> &Arc<RwLock<HashMap<String, VecDeque<i64>>>> {
+    fn shard(&self, key: &str) -> &Shard {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         key.hash(&mut hasher);
         &self.shards[hasher.finish() as usize % SHARD_COUNT]

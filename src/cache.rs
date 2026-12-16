@@ -100,6 +100,12 @@ pub struct CacheLayerBuilder {
     config: CacheConfig,
 }
 
+impl Default for CacheLayerBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl CacheLayerBuilder {
     /// Create a new `CacheLayerBuilder` with default settings
     pub fn new() -> Self {
