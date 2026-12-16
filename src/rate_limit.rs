@@ -128,8 +128,10 @@ impl RateLimiter {
         let now = chrono::Utc::now().timestamp();
         let window_start = (now / 60) * 60; // Round to minute
         
-        // Try to increment existing record
-        let update_query = toxi_db::sqlx::query(
+        // Through toxi_db::query, so the `?` placeholders are rewritten for
+        // whichever backend this is. Built straight on sqlx they reached
+        // PostgreSQL verbatim and every rate-limit write failed.
+        let update_query = toxi_db::query(
             "UPDATE rate_limits
              SET request_count = request_count + 1, updated_at = ?
              WHERE identifier = ? AND endpoint = ? AND window_start = ?"
@@ -139,11 +141,11 @@ impl RateLimiter {
             .bind(endpoint)
             .bind(window_start);
 
-        let rows = db.execute_query(update_query).await?;
-        
+        let rows = db.execute_sql(update_query).await?;
+
         // If no existing record, insert new one
         if rows == 0 {
-            let insert_query = toxi_db::sqlx::query(
+            let insert_query = toxi_db::query(
                 "INSERT INTO rate_limits (identifier, endpoint, request_count, window_start, created_at, updated_at)
                  VALUES (?, ?, 1, ?, ?, ?)"
             )
@@ -152,7 +154,7 @@ impl RateLimiter {
                 .bind(window_start)
                 .bind(now)
                 .bind(now);
-            db.execute_query(insert_query).await?;
+            db.execute_sql(insert_query).await?;
         }
         
         Ok(())
