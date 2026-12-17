@@ -1,6 +1,6 @@
 [package]
 name = "toxi-middleware"
-version = "3.1.2"
+version = "3.1.3"
 edition = "2021"
 authors = ["Meshack Bahati Ouma <bahatikylemeshack@gmail.com>"]
 description = "HTTP middleware for Toxi (CORS, logging, compression, rate limiting)"
