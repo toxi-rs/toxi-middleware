@@ -275,11 +275,8 @@ where
     }
 }
 
-fn full_body(bytes: bytes::Bytes) -> toxi_core::types::BoxBody {
-    use http_body_util::Full;
-    Full::new(bytes)
-        .map_err(|e: std::convert::Infallible| match e {})
-        .boxed()
+fn full_body(bytes: bytes::Bytes) -> toxi_core::types::Body {
+    toxi_core::types::Body::from(bytes)
 }
 
 #[cfg(test)]
