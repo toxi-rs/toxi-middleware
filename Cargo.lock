@@ -2489,8 +2489,6 @@ dependencies = [
 [[package]]
 name = "toxi-utils"
 version = "3.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd1961de9edc2051d586abe1fe2c1dedd250d8f96e123d92d71d316a077d7cad"
 dependencies = [
  "base64",
  "chrono",
@@ -3161,3 +3159,11 @@ dependencies = [
  "cc",
  "pkg-config",
 ]
+
+[[patch.unused]]
+name = "toxi-core"
+version = "3.2.2"
+
+[[patch.unused]]
+name = "toxi-db"
+version = "3.2.1"

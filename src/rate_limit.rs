@@ -39,6 +39,9 @@ type Shard = Arc<RwLock<HashMap<String, VecDeque<i64>>>>;
 
 /// Lock shard count. Sixteen shards keep per-shard contention negligible
 /// at typical concurrency while adding no measurable lookup cost.
+/// Sweep a shard of expired keys once it holds this many.
+const SHARD_SWEEP_AT: usize = 4096;
+
 const SHARD_COUNT: usize = 16;
 
 impl RateLimiter {
@@ -72,7 +75,12 @@ impl RateLimiter {
         &self.shards[hasher.finish() as usize % SHARD_COUNT]
     }
     
-    /// Check if request is allowed (returns true if allowed)
+    /// Check if request is allowed (returns true if allowed).
+    ///
+    /// `endpoint` should name the route rather than the path that was asked
+    /// for. A key built from the raw path gives a caller a fresh allowance
+    /// for every URL they invent, which is both a way around the limit and a
+    /// way to fill this map.
     pub async fn check(&self, identifier: &str, endpoint: &str) -> bool {
         let now = chrono::Utc::now().timestamp();
         let minute_ago = now - 60;
@@ -85,6 +93,20 @@ impl RateLimiter {
         // whole hour window.
         let key = format!("{}:{}", identifier, endpoint);
         let mut shard = self.shard(&key).write().await;
+
+        // Entries are only pruned for keys that come back. A caller that is
+        // never seen again leaves its deque behind, so sweep the shard once
+        // it is big enough to be worth the pass. `cleanup` does the same
+        // across every shard and has to be called by the application.
+        if shard.len() >= SHARD_SWEEP_AT {
+            shard.retain(|_, timestamps| {
+                while timestamps.front().map(|&ts| ts <= hour_ago).unwrap_or(false) {
+                    timestamps.pop_front();
+                }
+                !timestamps.is_empty()
+            });
+        }
+
         let timestamps = shard.entry(key).or_insert_with(VecDeque::new);
 
         while timestamps.front().map(|&ts| ts <= hour_ago).unwrap_or(false) {
@@ -251,5 +273,33 @@ mod tests {
         limiter.cleanup().await;
         // Recent entries survive cleanup.
         assert_eq!(limiter.get_remaining("u1", "/api").await, 2);
+    }
+}
+
+#[cfg(test)]
+mod shard_bounds {
+    use super::*;
+
+    #[tokio::test]
+    async fn keys_that_never_return_do_not_accumulate() {
+        let limiter = RateLimiter::new(RateLimitConfig {
+            requests_per_minute: u32::MAX,
+            requests_per_hour: Some(u32::MAX),
+        });
+
+        // Many one-shot identifiers, as a scanner would produce.
+        for i in 0..(SHARD_SWEEP_AT * 2) {
+            limiter.check(&format!("ip-{i}"), "/api").await;
+        }
+
+        let mut held = 0usize;
+        for shard in &limiter.shards {
+            held += shard.read().await.len();
+        }
+        // Without a sweep this is every key ever seen.
+        assert!(
+            held <= SHARD_SWEEP_AT * SHARD_COUNT,
+            "rate limiter is holding {held} keys"
+        );
     }
 }
