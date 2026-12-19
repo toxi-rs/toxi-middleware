@@ -36,6 +36,7 @@
 // tower-http's CompressionLayer changes the body type, so it cannot wrap a
 // Toxi handler. Kept for use with ServiceBuilder below the framework; `Compress`
 // is the one that works in a Toxi stack.
+#[cfg(feature = "tower-http-full")]
 pub use tower_http::compression::CompressionLayer;
 pub use compression::{Compress, CompressLayer};
 pub use tower_http::cors::{CorsLayer, Any};

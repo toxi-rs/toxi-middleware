@@ -1,6 +1,6 @@
 [package]
 name = "toxi-middleware"
-version = "3.1.3"
+version = "4.0.0"
 edition = "2021"
 authors = ["Meshack Bahati Ouma <bahatikylemeshack@gmail.com>"]
 description = "HTTP middleware for Toxi (CORS, logging, compression, rate limiting)"
@@ -12,21 +12,27 @@ keywords = ["middleware", "http", "cors", "logging", "compression"]
 categories = ["web-programming"]
 
 [dependencies]
-toxi-core = { version = "3" }
-tower = { version = "0.5.2", features = ["full"] }
-tower-http = { version = "0.6.7", features = ["full"] }
-tokio = { version = "1.48.0", features = ["full"] }
+toxi-core = { version = "4" }
+tower = { version = "0.5.2", features = ["util"] }
+tower-http = { version = "0.6.7", default-features = false, features = ["cors"] }
+tokio = { version = "1.48.0", features = ["rt", "sync", "time", "macros"] }
 uuid = { version = "1.11.0", features = ["v4"] }
 sha2 = "0.10.9"
 base64 = "0.22.1"
 rand = "0.9.1"
 thiserror = "2.0"
 log = "0.4"
-toxi-db = { version = "3" }
-toxi-utils = { version = "3" }
+toxi-db = { version = "4", optional = true }
+toxi-utils = { version = "4" }
 chrono = "0.4"
 http = "1.2.0"
 http-body-util = "0.1.0"
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 bytes = "1.9.0"
-hyper = { version = "1.0", features = ["full"] }
+
+[features]
+default = ["db-rate-limit", "tower-http-full"]
+# RateLimiter::with_db, which needs toxi-db.
+db-rate-limit = ["dep:toxi-db"]
+# Every tower-http layer, and the CompressionLayer re-export.
+tower-http-full = ["tower-http/full"]

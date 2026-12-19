@@ -1,3 +1,4 @@
+#[cfg(feature = "db-rate-limit")]
 use toxi_db::Database;
 use std::sync::Arc;
 use std::collections::{HashMap, VecDeque};
@@ -28,6 +29,7 @@ impl Default for RateLimitConfig {
 /// insertion order, which bounds eviction to the expired prefix rather than
 /// a full scan on every check.
 pub struct RateLimiter {
+    #[cfg(feature = "db-rate-limit")]
     db: Option<Arc<dyn Database>>,
     config: RateLimitConfig,
     // Sharded in-memory cache: identifier -> ordered request timestamps.
@@ -48,6 +50,7 @@ impl RateLimiter {
     /// Create a new in-memory rate limiter with the given configuration
     pub fn new(config: RateLimitConfig) -> Self {
         Self {
+            #[cfg(feature = "db-rate-limit")]
             db: None,
             config,
             shards: Self::empty_shards(),
@@ -55,6 +58,7 @@ impl RateLimiter {
     }
 
     /// Create a new rate limiter with a database backend for persistent tracking
+    #[cfg(feature = "db-rate-limit")]
     pub fn with_db(config: RateLimitConfig, db: Arc<dyn Database>) -> Self {
         Self {
             db: Some(db),
@@ -136,6 +140,7 @@ impl RateLimiter {
         timestamps.push_back(now);
         
         // Persist to database if configured (async, don't wait)
+        #[cfg(feature = "db-rate-limit")]
         if let Some(db) = &self.db {
             let db_clone = db.clone();
             let ident = identifier.to_string();
@@ -149,6 +154,7 @@ impl RateLimiter {
     }
     
     /// Record request in database
+    #[cfg(feature = "db-rate-limit")]
     async fn record_request(db: &dyn Database, identifier: &str, endpoint: &str) -> toxi_db::Result<()> {
         let now = chrono::Utc::now().timestamp();
         let window_start = (now / 60) * 60; // Round to minute
