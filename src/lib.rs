@@ -73,7 +73,7 @@ pub mod compression;
 
 
 pub use logger::LoggerLayer;
-pub use request_id::{RequestIdLayer, RequestIdMiddleware};
+pub use request_id::{RequestId, RequestIdLayer, RequestIdMiddleware};
 pub use security_headers::{SecurityHeadersLayer, SecurityHeadersConfig, FrameOptions};
 pub use csrf::{CsrfLayer, CsrfConfig};
 pub use rate_limit::{RateLimiter, RateLimitConfig};

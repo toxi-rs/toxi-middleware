@@ -55,6 +55,15 @@ where
 
         let method = req.method().clone();
         let path = req.uri().path().to_string();
+        // Without this the access log of a service behind two hops cannot
+        // be joined to the log of the service in front of it. Present only
+        // when RequestIdLayer is outside this one, which is the order that
+        // makes sense anyway.
+        let request_id = req
+            .extensions()
+            .get::<crate::request_id::RequestId>()
+            .map(|id| format!(" rid={id}"))
+            .unwrap_or_default();
         let start = Instant::now();
         let fut = self.inner.call(req);
 
@@ -67,14 +76,14 @@ where
             match &res {
                 Ok(response) => {
                     log::info!(
-                        "{} {} {} ({}ms)",
-                        method, path, response.status(), elapsed_ms
+                        "{} {} {} ({}ms){}",
+                        method, path, response.status(), elapsed_ms, request_id
                     );
                 }
                 Err(err) => {
                     log::info!(
-                        "{} {} {} {} ({}ms)",
-                        method, path, err.status_code(), err, elapsed_ms
+                        "{} {} {} {} ({}ms){}",
+                        method, path, err.status_code(), err, elapsed_ms, request_id
                     );
                 }
             }

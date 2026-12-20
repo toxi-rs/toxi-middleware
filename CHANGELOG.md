@@ -8,14 +8,18 @@ which remains the full documentation hub.
 
 ### Security
 
+- `RequestIdMiddleware` echoed back whatever the caller put in `x-request-id`, and put it in `http::Extensions` and so into logs. Reproduced with a 4 KiB id and with `ok" level="FATAL`: both came back in the response header, and the second is a forged record in half the log formats there are. An inbound id is kept only if it is at most 128 bytes of visible ASCII with no quote or backslash, and replaced with a fresh UUID otherwise.
+
 - The rate limiter pruned a shard only for keys that came back, so a caller seen once left its deque behind and a scanner grew the map for the life of the process. A shard past 4096 keys is swept on the next request, dropping every key whose timestamps are all over an hour old. That bounds the map in time rather than in size, so a scanner producing fresh keys can still grow a shard for an hour, and each sweep is an O(shard) pass under the write lock.
 
 ### Added
 
 - `db-rate-limit` and `tower-http-full` features, both on by default here.
+- The access log carries the request id when `RequestIdLayer` sits outside `LoggerLayer`. Without it the access log of a service two hops in cannot be joined to the log of the service in front of it, which is most of what an access log is for in a microservice.
 
 ### Changed
 
+- **Breaking:** the request id lands in `http::Extensions` as `RequestId`, not as a bare `String`. Extensions are keyed by type, so a `String` in there collided with every other `String` any other layer put in.
 - **Breaking:** `RateLimiter::with_db` needs `db-rate-limit`, and every tower-http layer past `cors`, including the `CompressionLayer` re-export, needs `tower-http-full`.
 - `check` documents that the endpoint should name the route and not the path, or a caller gets a fresh allowance for every URL they invent.
 - flate2 uses the zlib-rs backend.
