@@ -4,7 +4,24 @@ use std::time::Duration;
 use std::future::Future;
 use tokio::time::timeout;
 
-/// Timeout middleware
+/// A deadline you wrap a future in.
+///
+/// Not a tower layer. Put it around the slow call inside a handler, the
+/// upstream request or the query, rather than around the whole service.
+///
+/// ```rust
+/// use std::time::Duration;
+/// use toxi_middleware::{TimeoutError, TimeoutMiddleware};
+///
+/// # #[tokio::main(flavor = "current_thread")] async fn main() {
+/// assert_eq!(TimeoutMiddleware::seconds(5).wrap(async { 42 }).await.unwrap(), 42);
+///
+/// let late = TimeoutMiddleware::new(Duration::from_millis(1))
+///     .wrap(tokio::time::sleep(Duration::from_secs(60)))
+///     .await;
+/// assert!(matches!(late, Err(TimeoutError::Elapsed)));
+/// # }
+/// ```
 pub struct TimeoutMiddleware {
     duration: Duration,
 }
@@ -38,7 +55,11 @@ pub enum TimeoutError {
     Elapsed,
 }
 
-/// Request ID middleware for tracing
+/// An id generator with a configurable header name.
+///
+/// The layer that puts an id on a request is
+/// [`RequestIdLayer`](crate::RequestIdLayer), in the
+/// [`request_id`](crate::request_id) module.
 pub struct RequestIdMiddleware {
     header_name: String,
 }

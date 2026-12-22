@@ -7,18 +7,32 @@ use std::pin::Pin;
 
 /// Tower service that logs incoming requests and outgoing responses with timing.
 ///
-/// Logs method, path, status code, and response time in milliseconds.
-/// Uses `tracing::info!` when the `tracing` feature is enabled, falls back
-/// to `println!` otherwise.
+/// One line per request through the `log` facade at `Info`, carrying the
+/// method, path, status and duration in milliseconds. On an error the
+/// error's own status and message go in instead of a response status.
+///
+/// The line ends with `rid=<id>` when a
+/// [`RequestId`](crate::RequestId) is already in extensions, which means
+/// [`RequestIdLayer`](crate::RequestIdLayer) has to sit outside this
+/// layer. When info logging is off the layer hands back the inner future
+/// untouched and allocates nothing.
 ///
 /// # Example
 ///
-/// ```rust,ignore
-/// use toxi::prelude::*;
+/// ```rust,no_run
+/// use toxi_core::{Request, Response, Result, Router};
+/// use toxi_middleware::{LoggerLayer, RequestIdLayer, ServiceBuilder};
 ///
-/// let service = ServiceBuilder::new()
+/// # async fn hello(_req: Request) -> Result<Response> { Ok(Response::text("hi")) }
+/// # fn main() {
+/// let mut router = Router::new();
+/// router.get("/", hello);
+///
+/// let _service = ServiceBuilder::new()
+///     .layer(RequestIdLayer::new())
 ///     .layer(LoggerLayer)
 ///     .service(router);
+/// # }
 /// ```
 #[derive(Clone)]
 pub struct Logger<S> {

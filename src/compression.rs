@@ -5,10 +5,15 @@
 //! stack at all. Applications were compressing by hand in the handler, setting
 //! `Content-Encoding` themselves. This does it once, in the right place.
 //!
-//! ```rust,ignore
-//! let app = Compress::new(router);                 // gzip and deflate
-//! let app = Compress::new(router).level(1);        // faster, bigger
-//! let app = Compress::new(router).min_size(4096);  // leave small bodies alone
+//! ```rust
+//! use toxi_core::{Request, Response, Result, Router};
+//! use toxi_middleware::Compress;
+//!
+//! # async fn hello(_req: Request) -> Result<Response> { Ok(Response::text("hi")) }
+//! # fn build() -> Router { let mut r = Router::new(); r.get("/", hello); r }
+//! let _app = Compress::new(build());                 // gzip and deflate
+//! let _app = Compress::new(build()).level(1);        // faster, bigger
+//! let _app = Compress::new(build()).min_size(4096);  // leave small bodies alone
 //! ```
 //!
 //! The whole body is buffered before it is compressed, so this suits the
@@ -91,6 +96,12 @@ fn worth_compressing(content_type: Option<&HeaderValue>) -> bool {
 }
 
 /// Compresses responses whose client asked for it.
+///
+/// Reads `accept-encoding`, takes the first of gzip and deflate the client
+/// listed, and buffers the whole body before encoding it. A response that
+/// is already encoded, one whose content type is not worth compressing,
+/// one under `min_size`, and one that does not shrink are all sent as they
+/// are. `vary: accept-encoding` goes on either way.
 #[derive(Clone)]
 pub struct Compress<S> {
     inner: S,
@@ -123,7 +134,14 @@ impl<S> Compress<S> {
     }
 }
 
-/// `Compress` as a tower Layer.
+/// [`Compress`] as a tower Layer.
+///
+/// ```rust
+/// use toxi_middleware::CompressLayer;
+///
+/// let _default = CompressLayer::new();
+/// let _tuned = CompressLayer::new().level(1).min_size(4096);
+/// ```
 #[derive(Clone)]
 pub struct CompressLayer {
     level: u32,

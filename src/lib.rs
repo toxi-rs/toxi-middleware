@@ -1,36 +1,75 @@
 //! # Toxi Middleware
 //!
-//! Standard middleware suite for Toxi applications, built on Tower.
+//! Tower layers for a Toxi application, plus a few helpers that are not
+//! layers. The [README](https://github.com/toxi-rs/toxi-middleware) has the
+//! stack order and `docs/layers.md` is the per-layer reference.
 //!
-//! ## Available Middleware
+//! ## Layers
 //!
-//! | Middleware           | Module              | Description                                |
-//! |----------------------|---------------------|--------------------------------------------|
-//! | CORS                 | `tower_http::cors`  | Cross-Origin Resource Sharing headers      |
-//! | Compression          | `compression`       | Gzip/deflate, wraps a Toxi handler         |
-//! | Logger               | [`logger`]          | Request/response logging                   |
-//! | Rate Limiter         | [`rate_limit`]      | Token-bucket rate limiting                 |
-//! | Timeout              | [`timeout`]         | Request deadline enforcement               |
-//! | Security Headers     | [`security_headers`] | X-Frame-Options, CSP, HSTS, etc.          |
-//! | CSRF                 | [`csrf`]            | Cross-Site Request Forgery protection      |
-//! | Request ID           | [`request_id`]      | Unique request ID generation & propagation |
-//! | Server Header        | [`server_header`]   | `Server` response header injection         |
-//! | Response Cache       | [`cache`]           | In-memory and Redis response caching       |
-//! | Metrics              | [`metrics`]         | Request duration and count metrics         |
+//! These take a `ToxiRequest` and return a `ToxiResponse`, so they compose
+//! above a `Router`:
 //!
-//! ## Usage
+//! | Layer | Module | What it does |
+//! |---|---|---|
+//! | [`RequestIdLayer`] | [`request_id`] | accepts or mints an id, into extensions as [`RequestId`] and onto the response |
+//! | [`LoggerLayer`] | [`logger`] | a line per request: method, path, status, duration, request id |
+//! | [`MetricsLayer`] | [`metrics`] | counts and durations into `toxi_utils::GLOBAL_METRICS` |
+//! | [`SecurityHeadersLayer`] | [`security_headers`] | CSP, HSTS, `X-Frame-Options` and three more |
+//! | [`CsrfLayer`] | [`csrf`] | double submit check on POST, PUT, DELETE and PATCH |
+//! | [`CompressLayer`] | [`compression`] | gzip or deflate, by what the client asked for |
+//! | [`CacheLayer`] | [`cache`] | carries a cache configuration and method policy through the stack |
 //!
-//! Stack middleware using [`tower::ServiceBuilder`]:
+//! ## Not layers
 //!
-//! ```rust,ignore
-//! use toxi::prelude::*;
+//! | | Module | What it is |
+//! |---|---|---|
+//! | [`RateLimiter`] | [`rate_limit`] | a sliding window limiter you call from a handler |
+//! | [`TimeoutMiddleware`] | [`timeout`] | wraps a future with a deadline |
+//! | [`add_server_header`] | [`server_header`] | sets `Server` and `X-Powered-By` on a response |
+//!
+//! CORS is `Server::with_cors(CorsConfig)` in toxi-core. The [`CorsLayer`]
+//! and [`CompressionLayer`] re-exported here are tower-http's, which work
+//! on `http::Request` and cannot wrap a Toxi handler.
+//!
+//! ## Stacking them
+//!
+//! [`ServiceBuilder`] applies layers outside in, so the first one listed is
+//! the outermost and the last to see the response.
+//!
+//! ```rust,no_run
+//! use toxi_core::{Request, Response, Result, Router};
+//! use toxi_middleware::{
+//!     CompressLayer, LoggerLayer, MetricsLayer, RequestIdLayer, ServiceBuilder,
+//! };
+//!
+//! # async fn hello(_req: Request) -> Result<Response> { Ok(Response::text("hi")) }
+//! # fn main() {
+//! let mut router = Router::new();
+//! router.get("/", hello);
 //!
 //! let service = ServiceBuilder::new()
-//!     .layer(CorsLayer::permissive())
-//!     .layer(CompressionLayer::new())
-//!     .layer(LoggerLayer::new())
+//!     .layer(RequestIdLayer::new())
+//!     .layer(LoggerLayer)
+//!     .layer(MetricsLayer)
+//!     .layer(CompressLayer::new())
 //!     .service(router);
+//! # }
 //! ```
+//!
+//! ## Features
+//!
+//! `db-rate-limit` brings [`RateLimiter::with_db`] and toxi-db.
+//! `tower-http-full` brings every tower-http layer and the
+//! [`CompressionLayer`] re-export; without it tower-http is cut down to
+//! `cors`. Both are on by default here.
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeExamples;
+
+#[cfg(doctest)]
+#[doc = include_str!("../docs/layers.md")]
+pub struct LayerReferenceExamples;
 
 /// Re-export commonly used tower-http middleware.
 // tower-http's CompressionLayer changes the body type, so it cannot wrap a
@@ -56,13 +95,13 @@ pub mod csrf;
 /// Token-bucket rate limiting middleware.
 pub mod rate_limit;
 
-/// Request timeout middleware.
+/// A deadline you wrap a future in, and a request id helper.
 pub mod timeout;
 
 /// Server identification header middleware (`Server: Toxi/x.x.x`).
 pub mod server_header;
 
-/// Response caching middleware (in-memory and Redis backends).
+/// Response cache configuration carried through the stack.
 pub mod cache;
 
 /// Metrics collection middleware (request duration, counts).

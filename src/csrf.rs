@@ -11,17 +11,33 @@ use rand::Rng;
 const CSRF_TOKEN_HEADER: &str = "x-csrf-token";
 const CSRF_COOKIE_NAME: &str = "csrf_token";
 
-/// CSRF protection middleware
+/// Double submit CSRF check.
+///
+/// `POST`, `PUT`, `DELETE` and `PATCH` have to carry the same token in the
+/// `x-csrf-token` header and in a `csrf_token` cookie; anything else, and
+/// anything under an exempt path prefix, passes through. A missing token
+/// is `Error::BadRequest("Missing CSRF token")` and a mismatch is
+/// `Error::BadRequest("Invalid CSRF token")`, both before the handler
+/// runs. The comparison runs over the whole value without an early exit.
+///
+/// A request arriving with no `csrf_token` cookie gets one on the
+/// response: 32 random bytes, standard base64, with `HttpOnly`,
+/// `SameSite=Strict` and `Path=/`. Being `HttpOnly`, it is not readable
+/// from page JavaScript, so render the token into the page server side for
+/// the client to put in the header.
 #[derive(Clone)]
 pub struct CsrfMiddleware<S> {
     inner: S,
     config: CsrfConfig,
 }
 
-/// Configuration for the CSRF protection middleware
+/// Configuration for the CSRF protection middleware.
 #[derive(Clone, Debug)]
 pub struct CsrfConfig {
+    /// Carried on the config. The token the layer issues is 32 bytes.
     pub token_length: usize,
+    /// Paths to skip, matched with `starts_with`, so a trailing slash is
+    /// the difference between `/web` and `/webhooks/`.
     pub exempt_paths: Vec<String>,
 }
 

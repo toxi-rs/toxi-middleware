@@ -6,6 +6,17 @@ which remains the full documentation hub.
 
 ## 4.0.0 - 2026-12-18
 
+### Documentation
+
+- `docs/layers.md`, a reference for every layer and helper: its configuration, its defaults and what it puts on the wire. The README is now the map, at 249 lines, and points at it. Every example in both, and in the crate docs, is compiled as a doctest, 23 of them where there were two `ignore` blocks.
+- Documented the stack order and why each layer sits where it does. `RequestIdLayer` has to be outside `LoggerLayer` or the access log carries no `rid=`. `CompressLayer` goes innermost so the layers above it are adding headers rather than writing into a gzip stream. `CacheLayer`'s service is not `Clone`, so nothing in this crate can wrap it and it has to be the first `.layer()` in a chain.
+- Documented that the request id lands in `http::Extensions` as `RequestId`, that extensions are keyed by type, and what an inbound `x-request-id` has to look like to be kept: non empty, at most 128 bytes, visible ASCII, no quote and no backslash, replaced rather than truncated otherwise.
+- Documented the feature gates on the layers they gate. `RateLimiter::with_db` needs `db-rate-limit`; every tower-http layer past `cors`, the `CompressionLayer` re-export included, needs `tower-http-full`.
+- `RateLimiter::check` documents that the endpoint names the route and not the path, that the key is `identifier:endpoint`, and that `check` is the deciding call and the recording call at once, so `get_remaining` is the one to read with.
+- Documented what each of the six security headers is, what `None` and `false` do, and that `FrameOptions::Allow` returns at that point, so the three headers below it in the sequence are not added and the two above it are.
+- Documented the CSRF contract in full: which methods are checked, that `exempt_paths` is a prefix match, how the cookie value is read out of the `cookie` header, what the cookie it sets carries and what it does not, and that the cookie being `HttpOnly` means the token has to reach the client some other way.
+- Documented what `CompressLayer` leaves alone, that `vary: accept-encoding` goes on either way, and that the body is buffered whole before it is encoded.
+
 ### Security
 
 - `RequestIdMiddleware` echoed back whatever the caller put in `x-request-id`, and put it in `http::Extensions` and so into logs. Reproduced with a 4 KiB id and with `ok" level="FATAL`: both came back in the response header, and the second is a forged record in half the log formats there are. An inbound id is kept only if it is at most 128 bytes of visible ASCII with no quote or backslash, and replaced with a fresh UUID otherwise.

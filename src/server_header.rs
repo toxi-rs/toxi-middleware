@@ -35,7 +35,21 @@ pub async fn server_header_middleware(
     response
 }
 
-/// Add server headers to response
+/// Set `Server` and `X-Powered-By` on a response.
+///
+/// ```rust
+/// use toxi_core::ToxiResponse;
+/// use toxi_middleware::add_server_header;
+///
+/// let response = add_server_header(ToxiResponse::text("hi"));
+///
+/// assert!(response.headers()["server"].to_str().unwrap().starts_with("Toxi/"));
+/// assert_eq!(response.headers()["x-powered-by"], "Toxi Framework");
+/// ```
+///
+/// Both values are built once and cloned. A `ToxiResponse` already carries
+/// a `Server` header naming the toxi-core version; this replaces it with
+/// this crate's.
 pub fn add_server_header(mut response: ToxiResponse) -> ToxiResponse {
     response.headers_mut().insert(
         http::header::SERVER,

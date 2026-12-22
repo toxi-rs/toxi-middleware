@@ -27,7 +27,23 @@ impl Default for CacheConfig {
     }
 }
 
-/// Cache layer that wraps services with caching functionality
+/// Carries a [`CacheConfig`] through the stack.
+///
+/// The configuration and the method policy live here; response bodies are
+/// stored by the backends, which are separate. Its service is not `Clone`
+/// and is generic over `http::Request<ReqBody>` rather than `ToxiRequest`,
+/// so nothing else in this crate can wrap it: in a `ServiceBuilder` chain
+/// it has to be the first layer.
+///
+/// ```rust
+/// use std::time::Duration;
+/// use toxi_middleware::CacheLayer;
+///
+/// let _layer = CacheLayer::builder()
+///     .max_entries(5_000)
+///     .default_ttl(Duration::from_secs(60))
+///     .build();
+/// ```
 #[derive(Clone)]
 pub struct CacheLayer {
     config: CacheConfig,

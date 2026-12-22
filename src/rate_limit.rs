@@ -5,10 +5,12 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use tokio::sync::RwLock;
 
-/// Rate limit configuration
+/// Rate limit configuration. Defaults to 60 a minute and 1000 an hour.
 #[derive(Clone, Debug)]
 pub struct RateLimitConfig {
+    /// Allowance over the last 60 seconds.
     pub requests_per_minute: u32,
+    /// Allowance over the last 3600 seconds, or `None` for no hour limit.
     pub requests_per_hour: Option<u32>,
 }
 
@@ -191,7 +193,9 @@ impl RateLimiter {
         Ok(())
     }
     
-    /// Get remaining requests for identifier
+    /// What is left of the minute allowance for this key.
+    ///
+    /// Read only: unlike [`RateLimiter::check`] it records nothing.
     pub async fn get_remaining(&self, identifier: &str, endpoint: &str) -> u32 {
         let now = chrono::Utc::now().timestamp();
         let minute_ago = now - 60;
@@ -211,7 +215,10 @@ impl RateLimiter {
         }
     }
 
-    /// Clean up old entries from cache (call periodically)
+    /// Drop every key with nothing inside the hour, across all 16 shards.
+    ///
+    /// A shard is also swept on its own once it passes 4096 keys, so this
+    /// is for doing the work off the request path rather than on it.
     pub async fn cleanup(&self) {
         let now = chrono::Utc::now().timestamp();
         let hour_ago = now - 3600;

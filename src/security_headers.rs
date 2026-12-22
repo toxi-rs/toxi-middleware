@@ -4,29 +4,50 @@ use std::task::{Context, Poll};
 use std::future::Future;
 use std::pin::Pin;
 
-/// Security headers middleware
+/// Sets six response headers, each one optional.
+///
+/// See [`SecurityHeadersConfig`] for the defaults. Every header is
+/// inserted, so a value the handler set is replaced.
 #[derive(Clone)]
 pub struct SecurityHeadersMiddleware<S> {
     inner: S,
     config: SecurityHeadersConfig,
 }
 
-/// Configuration for the security headers middleware
+/// Configuration for the security headers middleware.
+///
+/// `None` or `false` on a field leaves that header off. The defaults are
+/// `default-src 'self'`, a year of HSTS with `includeSubDomains`,
+/// `SAMEORIGIN`, `nosniff`, `1; mode=block` and
+/// `strict-origin-when-cross-origin`.
 #[derive(Clone, Debug)]
 pub struct SecurityHeadersConfig {
+    /// `content-security-policy`, verbatim.
     pub csp: Option<String>,
+    /// Seconds for `strict-transport-security`, always with
+    /// `includeSubDomains`.
     pub hsts_max_age: Option<u64>,
+    /// `x-frame-options`.
     pub frame_options: FrameOptions,
+    /// `x-content-type-options: nosniff`.
     pub content_type_options: bool,
+    /// `x-xss-protection: 1; mode=block`.
     pub xss_protection: bool,
+    /// `referrer-policy`, verbatim.
     pub referrer_policy: Option<String>,
 }
 
-/// X-Frame-Options header values
+/// What to send as `x-frame-options`.
 #[derive(Clone, Debug)]
 pub enum FrameOptions {
+    /// `DENY`.
     Deny,
+    /// `SAMEORIGIN`.
     SameOrigin,
+    /// No `x-frame-options` header, and the response is returned at that
+    /// point, so `x-content-type-options`, `x-xss-protection` and
+    /// `referrer-policy` are not added either. CSP and HSTS are already
+    /// set by then.
     Allow,
 }
 
