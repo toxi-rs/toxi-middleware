@@ -21,10 +21,12 @@ const CSRF_COOKIE_NAME: &str = "csrf_token";
 /// runs. The comparison runs over the whole value without an early exit.
 ///
 /// A request arriving with no `csrf_token` cookie gets one on the
-/// response: 32 random bytes, standard base64, with `HttpOnly`,
-/// `SameSite=Strict` and `Path=/`. Being `HttpOnly`, it is not readable
-/// from page JavaScript, so render the token into the page server side for
-/// the client to put in the header.
+/// response: `token_length` random bytes, url-safe base64 without
+/// padding, with `HttpOnly`, `Secure`, `SameSite=Strict` and `Path=/`.
+/// The encoding carries no `=`, so the value survives a cookie parsed on
+/// its first one. Being `HttpOnly`, it is not readable from page
+/// JavaScript, so render the token into the page server side for the
+/// client to put in the header.
 #[derive(Clone)]
 pub struct CsrfMiddleware<S> {
     inner: S,
@@ -34,7 +36,8 @@ pub struct CsrfMiddleware<S> {
 /// Configuration for the CSRF protection middleware.
 #[derive(Clone, Debug)]
 pub struct CsrfConfig {
-    /// Carried on the config. The token the layer issues is 32 bytes.
+    /// Bytes of randomness behind an issued token, before encoding.
+    /// Floored at 16.
     pub token_length: usize,
     /// Paths to skip, matched with `starts_with`, so a trailing slash is
     /// the difference between `/web` and `/webhooks/`.
@@ -60,11 +63,14 @@ impl<S> CsrfMiddleware<S> {
         self.config.exempt_paths.iter().any(|exempt| path.starts_with(exempt))
     }
 
-    fn generate_token() -> String {
+    fn generate_token(len: usize) -> String {
         // One RNG draw fills the whole buffer. The previous form built a
         // fresh generator per byte, paying setup cost thirty-two times.
-        let random_bytes: [u8; 32] = rand::rng().random();
-        general_purpose::STANDARD.encode(random_bytes)
+        let mut bytes = vec![0u8; len.max(16)];
+        rand::rng().fill(&mut bytes[..]);
+        // Unpadded, so the value carries no '=' and survives a cookie
+        // split on the first one.
+        general_purpose::URL_SAFE_NO_PAD.encode(bytes)
     }
 
     /// Compare tokens without early exit so matching time does not reveal
@@ -109,19 +115,14 @@ where
             .and_then(|h| h.to_str().ok())
             .map(|s| s.to_string());
 
-        // Extract CSRF token from cookie (simplified - in production use proper cookie parsing)
         let cookie_token = req
             .headers()
             .get("cookie")
             .and_then(|h| h.to_str().ok())
-            .and_then(|cookies| {
-                cookies.split(';')
-                    .find(|c| c.trim().starts_with(CSRF_COOKIE_NAME))
-                    .and_then(|c| c.split('=').nth(1))
-                    .map(|s| s.trim().to_string())
-            });
+            .and_then(token_from_cookies);
 
         let mut inner = self.inner.clone();
+        let token_length = self.config.token_length;
 
         Box::pin(async move {
             // Validate CSRF for state-changing methods
@@ -142,10 +143,14 @@ where
 
             // Set CSRF token cookie if not present
             if cookie_token.is_none() {
-                let new_token = CsrfMiddleware::<S>::generate_token();
-                let cookie_value = format!("{}={}; HttpOnly; SameSite=Strict; Path=/", CSRF_COOKIE_NAME, new_token);
+                let new_token = CsrfMiddleware::<S>::generate_token(token_length);
+                let cookie_value = format!(
+                    "{CSRF_COOKIE_NAME}={new_token}; HttpOnly; Secure; SameSite=Strict; Path=/"
+                );
                 if let Ok(value) = cookie_value.parse() {
-                    response.headers_mut().insert("set-cookie", value);
+                    // Append: the handler may have set a cookie of its own,
+                    // and insert would drop it.
+                    response.headers_mut().append("set-cookie", value);
                 }
             }
 
@@ -179,5 +184,77 @@ impl<S> Layer<S> for CsrfLayer {
 
     fn layer(&self, inner: S) -> Self::Service {
         CsrfMiddleware::new(inner, self.config.clone())
+    }
+}
+
+/// The `csrf_token` value out of a `Cookie` header.
+///
+/// Splits on the first `=` only, because a cookie value may contain one,
+/// and matches the name exactly so `csrf_token_other` is a different
+/// cookie.
+fn token_from_cookies(cookies: &str) -> Option<String> {
+    cookies.split(';').find_map(|pair| {
+        let (name, value) = pair.trim().split_once('=')?;
+        (name == CSRF_COOKIE_NAME).then(|| value.trim().to_string())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The value the browser holds is the value the server reads back.
+    /// Anything less and a correct client cannot pass the check.
+    #[test]
+    fn a_cookie_round_trips_whole() {
+        let token = CsrfMiddleware::<()>::generate_token(32);
+        let header = format!("{CSRF_COOKIE_NAME}={token}");
+        assert_eq!(token_from_cookies(&header).as_deref(), Some(token.as_str()));
+        assert!(CsrfMiddleware::<()>::verify_token(
+            &token,
+            &token_from_cookies(&header).unwrap()
+        ));
+    }
+
+    /// Padding is where the round trip used to lose a character.
+    #[test]
+    fn a_value_holding_an_equals_sign_survives() {
+        let header = format!("{CSRF_COOKIE_NAME}=abc==");
+        assert_eq!(token_from_cookies(&header).as_deref(), Some("abc=="));
+    }
+
+    #[test]
+    fn the_issued_token_carries_no_padding() {
+        for len in [16usize, 32, 64] {
+            let token = CsrfMiddleware::<()>::generate_token(len);
+            assert!(!token.contains('='), "{token}");
+            assert!(!token.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_configured_length_is_used() {
+        let short = CsrfMiddleware::<()>::generate_token(16);
+        let long = CsrfMiddleware::<()>::generate_token(64);
+        assert!(long.len() > short.len(), "{} vs {}", long.len(), short.len());
+    }
+
+    /// A cookie whose name merely starts the same is a different cookie.
+    #[test]
+    fn a_similarly_named_cookie_is_not_taken() {
+        let header = "csrf_token_other=nope; other=x";
+        assert_eq!(token_from_cookies(header), None);
+    }
+
+    #[test]
+    fn it_finds_the_token_among_others() {
+        let header = "session=abc; csrf_token=wanted; theme=dark";
+        assert_eq!(token_from_cookies(header).as_deref(), Some("wanted"));
+    }
+
+    #[test]
+    fn a_header_with_no_csrf_cookie_is_none() {
+        assert_eq!(token_from_cookies("session=abc; theme=dark"), None);
+        assert_eq!(token_from_cookies(""), None);
     }
 }

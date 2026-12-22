@@ -90,56 +90,56 @@ where
 
         Box::pin(async move {
             let mut response = inner.call(req).await?;
-            let headers = response.headers_mut();
-
-            // Content-Security-Policy
-            if let Some(csp) = &config.csp {
-                if let Ok(value) = csp.parse() {
-                    headers.insert("content-security-policy", value);
-                }
-            }
-
-            // Strict-Transport-Security
-            if let Some(max_age) = config.hsts_max_age {
-                let hsts = format!("max-age={}; includeSubDomains", max_age);
-                if let Ok(value) = hsts.parse() {
-                    headers.insert("strict-transport-security", value);
-                }
-            }
-
-            // X-Frame-Options
-            let frame_option = match config.frame_options {
-                FrameOptions::Deny => "DENY",
-                FrameOptions::SameOrigin => "SAMEORIGIN",
-                FrameOptions::Allow => return Ok(response),
-            };
-            if let Ok(value) = frame_option.parse() {
-                headers.insert("x-frame-options", value);
-            }
-
-            // X-Content-Type-Options
-            if config.content_type_options {
-                if let Ok(value) = "nosniff".parse() {
-                    headers.insert("x-content-type-options", value);
-                }
-            }
-
-            // X-XSS-Protection
-            if config.xss_protection {
-                if let Ok(value) = "1; mode=block".parse() {
-                    headers.insert("x-xss-protection", value);
-                }
-            }
-
-            // Referrer-Policy
-            if let Some(policy) = &config.referrer_policy {
-                if let Ok(value) = policy.parse() {
-                    headers.insert("referrer-policy", value);
-                }
-            }
-
+            apply(response.headers_mut(), &config);
             Ok(response)
         })
+    }
+}
+
+/// Write the configured headers onto a response.
+///
+/// Each one is independent of the others: `FrameOptions::Allow` means no
+/// `x-frame-options`, not no security headers.
+fn apply(headers: &mut http::HeaderMap, config: &SecurityHeadersConfig) {
+    if let Some(csp) = &config.csp {
+        if let Ok(value) = csp.parse() {
+            headers.insert("content-security-policy", value);
+        }
+    }
+
+    if let Some(max_age) = config.hsts_max_age {
+        if let Ok(value) = format!("max-age={max_age}; includeSubDomains").parse() {
+            headers.insert("strict-transport-security", value);
+        }
+    }
+
+    let frame_option = match config.frame_options {
+        FrameOptions::Deny => Some("DENY"),
+        FrameOptions::SameOrigin => Some("SAMEORIGIN"),
+        FrameOptions::Allow => None,
+    };
+    if let Some(frame_option) = frame_option {
+        if let Ok(value) = frame_option.parse() {
+            headers.insert("x-frame-options", value);
+        }
+    }
+
+    if config.content_type_options {
+        if let Ok(value) = "nosniff".parse() {
+            headers.insert("x-content-type-options", value);
+        }
+    }
+
+    if config.xss_protection {
+        if let Ok(value) = "1; mode=block".parse() {
+            headers.insert("x-xss-protection", value);
+        }
+    }
+
+    if let Some(policy) = &config.referrer_policy {
+        if let Ok(value) = policy.parse() {
+            headers.insert("referrer-policy", value);
+        }
     }
 }
 
@@ -168,5 +168,64 @@ impl<S> Layer<S> for SecurityHeadersLayer {
 
     fn layer(&self, inner: S) -> Self::Service {
         SecurityHeadersMiddleware::new(inner, self.config.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers_for(config: SecurityHeadersConfig) -> http::HeaderMap {
+        let mut headers = http::HeaderMap::new();
+        apply(&mut headers, &config);
+        headers
+    }
+
+    /// Allowing a page to be framed says nothing about sniffing, the XSS
+    /// filter or the referrer, so those headers still go out.
+    #[test]
+    fn allowing_frames_keeps_every_other_header() {
+        let headers = headers_for(SecurityHeadersConfig {
+            frame_options: FrameOptions::Allow,
+            ..Default::default()
+        });
+
+        assert!(headers.get("x-frame-options").is_none());
+        assert_eq!(headers.get("x-content-type-options").unwrap(), "nosniff");
+        assert_eq!(headers.get("x-xss-protection").unwrap(), "1; mode=block");
+        assert!(headers.get("referrer-policy").is_some());
+    }
+
+    #[test]
+    fn denying_frames_sets_the_header() {
+        let headers = headers_for(SecurityHeadersConfig {
+            frame_options: FrameOptions::Deny,
+            ..Default::default()
+        });
+        assert_eq!(headers.get("x-frame-options").unwrap(), "DENY");
+        assert_eq!(headers.get("x-content-type-options").unwrap(), "nosniff");
+    }
+
+    #[test]
+    fn same_origin_sets_the_header() {
+        let headers = headers_for(SecurityHeadersConfig {
+            frame_options: FrameOptions::SameOrigin,
+            ..Default::default()
+        });
+        assert_eq!(headers.get("x-frame-options").unwrap(), "SAMEORIGIN");
+    }
+
+    #[test]
+    fn each_header_can_be_turned_off_on_its_own() {
+        let headers = headers_for(SecurityHeadersConfig {
+            csp: None,
+            hsts_max_age: None,
+            content_type_options: false,
+            xss_protection: false,
+            referrer_policy: None,
+            frame_options: FrameOptions::Deny,
+        });
+        assert_eq!(headers.len(), 1);
+        assert!(headers.get("x-frame-options").is_some());
     }
 }

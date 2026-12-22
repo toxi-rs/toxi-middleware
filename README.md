@@ -1,7 +1,7 @@
 # toxi-middleware
 
 Tower layers for a Toxi app: CORS, logging, compression, rate limiting,
-CSRF, security headers, timeouts, request ids, response caching and metrics.
+CSRF, security headers, timeouts, request ids and metrics.
 
 ```toml
 [dependencies]
