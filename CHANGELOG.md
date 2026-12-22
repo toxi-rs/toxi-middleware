@@ -19,6 +19,11 @@ which remains the full documentation hub.
 
 ### Security
 
+- The CSRF layer could not match the token it issued, so every correct client was refused. The cookie was read with `split('=').nth(1)`, which returns the text up to the second `=`, and the token was standard base64 of 32 bytes, which ends in one. A browser holding the 44 character cookie and sending it back in `x-csrf-token` was compared against the 43 character truncation and answered `400 Invalid CSRF token`. Tokens are url-safe base64 without padding now, so the value carries no `=` at all, and the cookie is parsed on its first `=` with the name matched exactly, so `csrf_token_other` is no longer read as the CSRF cookie. `CsrfConfig::token_length` is honoured rather than ignored, with a floor of 16 bytes. The `set-cookie` is appended rather than inserted, so a session cookie the handler set survives, and it carries `Secure`.
+
+- `FrameOptions::Allow` turned off three unrelated headers. The match arm returned the response instead of skipping one header, so an application that allowed framing also lost `x-content-type-options`, `x-xss-protection` and `referrer-policy`. Each header is independent of the others now.
+
+
 - `RequestIdMiddleware` echoed back whatever the caller put in `x-request-id`, and put it in `http::Extensions` and so into logs. Reproduced with a 4 KiB id and with `ok" level="FATAL`: both came back in the response header, and the second is a forged record in half the log formats there are. An inbound id is kept only if it is at most 128 bytes of visible ASCII with no quote or backslash, and replaced with a fresh UUID otherwise.
 
 - The rate limiter pruned a shard only for keys that came back, so a caller seen once left its deque behind and a scanner grew the map for the life of the process. A shard past 4096 keys is swept on the next request, dropping every key whose timestamps are all over an hour old. That bounds the map in time rather than in size, so a scanner producing fresh keys can still grow a shard for an hour, and each sweep is an O(shard) pass under the write lock.
