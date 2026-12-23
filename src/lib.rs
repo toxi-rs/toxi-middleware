@@ -17,7 +17,7 @@
 //! | [`SecurityHeadersLayer`] | [`security_headers`] | CSP, HSTS, `X-Frame-Options` and three more |
 //! | [`CsrfLayer`] | [`csrf`] | double submit check on POST, PUT, DELETE and PATCH |
 //! | [`CompressLayer`] | [`compression`] | gzip or deflate, by what the client asked for |
-//! | [`CacheLayer`] | [`cache`] | carries a cache configuration and method policy through the stack |
+//! | [`CacheLayer`] | [`cache`] | stores a response and serves it again, by method, URI and `accept-encoding` |
 //!
 //! ## Not layers
 //!
@@ -101,7 +101,8 @@ pub mod timeout;
 /// Server identification header middleware (`Server: Toxi/x.x.x`).
 pub mod server_header;
 
-/// Response cache configuration carried through the stack.
+/// Response caching: a bounded store, a TTL and the rules for what may
+/// be kept.
 pub mod cache;
 
 /// Metrics collection middleware (request duration, counts).
