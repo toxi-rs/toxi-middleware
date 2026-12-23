@@ -55,7 +55,7 @@ stack. These are those:
 | `SecurityHeadersLayer` | CSP, HSTS, `X-Frame-Options` and three more |
 | `CsrfLayer` | double submit check on state-changing methods |
 | `CompressLayer` | gzip or deflate, by what the client asked for |
-| `CacheLayer` | carries a cache configuration through the stack |
+| `CacheLayer` | stores a response and serves it again, keyed on method, URI and `accept-encoding` |
 
 And these are not layers at all:
 
@@ -79,8 +79,8 @@ outermost, and it is the last to see the response. This order works:
 ```rust,no_run
 # use toxi_core::{Request, Response, Result, Router};
 use toxi_middleware::{
-    CompressLayer, CsrfLayer, LoggerLayer, MetricsLayer, RequestIdLayer,
-    SecurityHeadersLayer, ServiceBuilder,
+    CacheConfig, CacheLayer, CompressLayer, CsrfLayer, LoggerLayer, MetricsLayer,
+    RequestIdLayer, SecurityHeadersLayer, ServiceBuilder,
 };
 # async fn hello(_req: Request) -> Result<Response> { Ok(Response::text("hi")) }
 # fn main() {
@@ -92,7 +92,8 @@ let service = ServiceBuilder::new()
     .layer(MetricsLayer)                    // 3.
     .layer(SecurityHeadersLayer::with_defaults())  // 4.
     .layer(CsrfLayer::with_defaults())      // 5.
-    .layer(CompressLayer::new())            // 6. innermost
+    .layer(CacheLayer::new(CacheConfig::default()))  // 6.
+    .layer(CompressLayer::new())            // 7. innermost
     .service(router);
 # }
 ```
@@ -111,15 +112,18 @@ Why that order:
    on an error response too.
 5. **`CsrfLayer`** last of the gates: it returns `Err` before calling
    inwards, and everything outside it has already started its timer.
-6. **`CompressLayer` innermost,** so it compresses the handler's body and
+6. **`CacheLayer` below the gates.** A hit returns without calling
+   inwards, so anything that must run on every request belongs above it.
+   `CsrfLayer` in particular: with `cache_post` on, a cache above the CSRF
+   check would answer an unchecked `POST` from the store.
+7. **`CompressLayer` innermost,** so it compresses the handler's body and
    the layers above it still see headers they can add to. A layer that
    rewrites the body after compression would be writing into a gzip stream.
+   Keeping it below the cache also means a hit is already encoded and is
+   not compressed again on the way out.
 
-Two layers do not fit anywhere in that list:
+One thing is not in that list:
 
-- **`CacheLayer` has to be outermost,** or not in the stack at all. Its
-  service is not `Clone`, and every other layer here requires a `Clone`
-  inner service, so nothing can wrap it.
 - **CORS is not in the stack.** `Server::with_cors(CorsConfig)` applies it
   around the whole service.
 
@@ -235,6 +239,61 @@ registry holds at most 1024 distinct keys and counts the rest under
 `<other>`, which is why this crate needs toxi-utils 4. See
 [toxi-utils](https://github.com/toxi-rs/toxi-utils) for the shape of what
 comes out.
+
+## Caching
+
+`CacheLayer` holds the responses it is allowed to hold and serves them
+again. The store is in this crate, bounded by a count of entries and by a
+total of bytes, and one layer owns one store: cloning the layer, and every
+service built from it, shares that store.
+
+```rust
+use std::time::Duration;
+use toxi_middleware::CacheLayer;
+
+# fn main() {
+let _layer = CacheLayer::builder()
+    .max_entries(5_000)
+    .max_bytes(32 * 1024 * 1024)
+    .max_body_bytes(256 * 1024)
+    .default_ttl(Duration::from_secs(60))
+    .build();
+# }
+```
+
+The key is the method, the full URI including its query, and the request's
+`accept-encoding`. With `cache_post` on, a `POST` key also carries a digest
+of the request body, because two `POST`s to one URI differ only in the body
+and the second caller would otherwise be handed the first one's answer.
+
+A response served from the store carries `age` and `x-cache: HIT`. One that
+came from the handler carries neither, which is what the tests assert on.
+
+**What it will not store.** Any method other than `GET` or `POST`, and
+either of those when its config flag is off. Anything but a success status.
+A response carrying `set-cookie`. A response whose `cache-control` says
+`no-store`, `private`, `no-cache` or `max-age=0`: `no-cache` means
+revalidate before reuse, and nothing here can revalidate, so it keeps
+nothing rather than pretending. A response whose `vary` names anything
+other than `accept-encoding`, `*` included, since that is the only header
+in the key. A request carrying `cache-control: no-store` is passed straight
+through; one carrying `no-cache` reaches the handler, and that fresh answer
+is still stored for the next caller who did not ask for one.
+
+**Streaming bodies are passed through, never buffered.** A response is
+stored only when its body reports an exact length and that length is within
+`max_body_bytes`. A streamed body has no exact length and the only way to
+learn one is to hold all of it, so it goes to the client untouched and
+nothing is stored. The same rule applies to a `POST` body on the way in.
+Nothing is ever collected without knowing its size first, which is the
+difference between a cache and a memory leak.
+
+**The bound is real but it is approximate.** `max_bytes` counts each
+entry's body, its headers and its key, not the allocator's overhead on top,
+so treat it as the right order of magnitude rather than a hard page count.
+Eviction is CLOCK second chance: a read gives an entry one reprieve, and
+the scan takes the first one that has not been read since it last came
+round.
 
 ## 4.0.0
 

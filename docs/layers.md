@@ -274,6 +274,8 @@ use toxi_middleware::{CacheConfig, CacheLayer};
 
 let _built = CacheLayer::builder()
     .max_entries(5_000)
+    .max_bytes(32 * 1024 * 1024)
+    .max_body_bytes(256 * 1024)
     .default_ttl(Duration::from_secs(60))
     .cache_get(true)
     .cache_post(false)
@@ -282,18 +284,55 @@ let _built = CacheLayer::builder()
 let _direct = CacheLayer::new(CacheConfig::default());
 ```
 
-`CacheConfig::default()` is 1000 entries, a 300 second TTL, GET cacheable
-and POST not.
+`CacheConfig::default()` is 1000 entries, 64 MiB of store, 1 MiB as the
+largest body held, a 300 second TTL, GET cacheable and POST not.
 
-This layer carries that configuration through the stack and passes every
-request to the inner service. Response bodies are not stored in it: the
-in-memory and Redis backends are their own thing, and this is the
-configuration and the method policy they read.
+Stores the response the inner service returned and serves it again until
+it expires. The store lives in this crate: a hash map behind one mutex,
+bounded by the entry count and by the byte total at once, evicting by CLOCK
+second chance. One `CacheLayer` owns one store, and the layer's clones and
+every service it builds share it, so a stack handed to a server with
+several workers is one cache rather than one per worker.
 
-Two constraints on where it can go. Its service is generic over
-`http::Request<ReqBody>` rather than specifically `ToxiRequest`, and it is
-not `Clone`, so no other layer in this crate can wrap it. In a
-`ServiceBuilder` chain it has to be the first `.layer()`.
+**The key.** Method, full URI including the query, and the request's
+`accept-encoding` in the order the client sent it, because `CompressLayer`
+picks the first encoding it recognises from that list. With `cache_post`
+on, a `POST` key also carries a SHA-256 of the request body: two `POST`s to
+one URI differ only in the body.
+
+**The TTL.** `default_ttl`, unless the response's own
+`cache-control: max-age` says otherwise, in which case that wins. Expiry is
+checked when a key is read and when the capacity needs room, so a key
+nobody asks for costs nothing until it is pushed out.
+
+**What is left alone.** Any method but `GET` and `POST`, or either with its
+flag off. Any status that is not a success. A response carrying
+`set-cookie`. A response whose `cache-control` says `no-store`, `private`,
+`no-cache` or `max-age=0`. A response whose `vary` names anything but
+`accept-encoding`, `*` included, because that is the only header the key
+carries. A request carrying `cache-control: no-store`.
+
+**`no-cache` on the request** skips the lookup and runs the handler, and
+that fresh answer is still stored for the next caller who did not ask for
+one. `no-cache` on the *response* stores nothing at all: it means
+revalidate before reuse, and nothing here can revalidate.
+
+**Streaming bodies.** A response is stored only when its body reports an
+exact length and that length is at most `max_body_bytes`. A streamed body
+has no exact length, and learning one means holding all of it, so it is
+sent to the client untouched and nothing is stored. The same rule governs a
+`POST` body on the way in: a streamed or oversized request body means the
+request is passed through unkeyed. Nothing is collected without its size
+being known first.
+
+**On a hit** the stored status, headers and body go out with `age` in
+seconds and `x-cache: HIT` added. A response from the handler carries
+neither.
+
+**Where it goes.** Anywhere. It is `Clone` and it takes a `ToxiRequest`, so
+any other layer here can wrap it. Put it below `CsrfLayer`: a hit returns
+without calling inwards, and with `cache_post` on, a cache above the CSRF
+check would answer an unchecked `POST` out of the store.
 
 ---
 
