@@ -87,7 +87,10 @@ where
         let mut inner = self.inner.clone();
 
         Box::pin(async move {
-            let mut response = inner.call(req).await?;
+            let mut response = match inner.call(req).await {
+                Ok(response) => response,
+                Err(error) => crate::error_response::into_response(error),
+            };
             apply(response.headers_mut(), &config);
             Ok(response)
         })

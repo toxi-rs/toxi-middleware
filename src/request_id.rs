@@ -86,7 +86,11 @@ where
         Box::pin(async move {
             let mut req = req;
             req.extensions_mut().insert(RequestId(request_id.clone()));
-            let mut response = inner.call(req).await?;
+            // an error becomes its response here, so it carries the id too
+            let mut response = match inner.call(req).await {
+                Ok(response) => response,
+                Err(error) => crate::error_response::into_response(error),
+            };
 
             // Add request ID to response headers
             if let Ok(header_value) = request_id.parse() {

@@ -21,6 +21,10 @@ No settings. The header is `x-request-id`, in and out.
   a new UUIDv4.
 - The id is stored in the request extensions as `RequestId`.
 - The same id is set as `x-request-id` on the response.
+- An error from a layer or handler below is turned into its error
+  response here, the same one the server would send, so a 401 or a 500
+  carries the id too. A 5xx is logged with its cause at `error` level,
+  since the server now sees a response rather than an error.
 
 ```rust
 use toxi_core::{Request, Response, Result};
@@ -111,6 +115,10 @@ let _custom = SecurityHeadersLayer::new(SecurityHeadersConfig {
 
 `None` or `false` leaves that header off. Each header replaces any value
 the handler already set.
+
+Error responses get the headers too: an error from below is turned into
+the error response the server would send, and the headers are added to
+it. A 5xx is logged with its cause at `error` level.
 
 `FrameOptions` is `Deny`, `SameOrigin` or `Allow`. `Allow` sends no
 `x-frame-options`, so the page can be framed; the other headers are still

@@ -24,6 +24,7 @@ which remains the full documentation hub.
 - **Breaking:** `RateLimiter::with_db` needs the `db-rate-limit` feature, and tower-http layers other than CORS, including the `CompressionLayer` re-export, need `tower-http-full`.
 - An incoming `x-request-id` is kept only if it is 1 to 128 visible ASCII characters with no `"` or `\`; otherwise a new UUID is used.
 - CSRF tokens are url-safe base64 without padding, `CsrfConfig::token_length` sets their size (at least 16 bytes), and the cookie carries `Secure`. The cookie is added alongside cookies the handler sets.
+- `RequestIdLayer` and `SecurityHeadersLayer` turn an error from below into the error response the server would send and add their headers to it, so rejections and 5xx responses carry the request id and security headers. A 5xx is logged with its cause at `error` level.
 - `FrameOptions::Allow` only leaves out `x-frame-options`; the other security headers are still sent.
 - The rate limiter drops idle callers automatically.
 - flate2 uses the zlib-rs backend, and the dependency tree is smaller.

@@ -93,8 +93,10 @@ let service = ServiceBuilder::new()
 ```
 
 - `RequestIdLayer` goes above `LoggerLayer`, or log lines have no `rid=`.
-- `SecurityHeadersLayer` goes above anything that can reject, so error
-  responses get the headers too.
+- `RequestIdLayer` and `SecurityHeadersLayer` turn an error from any layer
+  or handler below them into its error response and add their headers to
+  it, so keep them above anything that can reject (auth, CSRF, rate
+  limits).
 - `CacheLayer` goes below `CsrfLayer` and anything else that must run on
   every request, because a cache hit returns straight away.
 - `CompressLayer` goes last, so it compresses the handler's body.

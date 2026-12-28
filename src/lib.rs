@@ -100,6 +100,8 @@ pub mod metrics;
 /// Response compression that works inside a Toxi stack.
 pub mod compression;
 
+mod error_response;
+
 
 pub use logger::LoggerLayer;
 pub use request_id::{RequestId, RequestIdLayer, RequestIdMiddleware};
