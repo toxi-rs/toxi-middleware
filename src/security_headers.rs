@@ -44,10 +44,8 @@ pub enum FrameOptions {
     Deny,
     /// `SAMEORIGIN`.
     SameOrigin,
-    /// No `x-frame-options` header, and the response is returned at that
-    /// point, so `x-content-type-options`, `x-xss-protection` and
-    /// `referrer-policy` are not added either. CSP and HSTS are already
-    /// set by then.
+    /// No `x-frame-options` header, so the page may be framed. The other
+    /// headers are still sent.
     Allow,
 }
 

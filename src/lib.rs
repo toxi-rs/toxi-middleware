@@ -1,40 +1,8 @@
 //! # Toxi Middleware
 //!
-//! Tower layers for a Toxi application, plus a few helpers that are not
-//! layers. The [README](https://github.com/toxi-rs/toxi-middleware) has the
-//! stack order and `docs/layers.md` is the per-layer reference.
-//!
-//! ## Layers
-//!
-//! These take a `ToxiRequest` and return a `ToxiResponse`, so they compose
-//! above a `Router`:
-//!
-//! | Layer | Module | What it does |
-//! |---|---|---|
-//! | [`RequestIdLayer`] | [`request_id`] | accepts or mints an id, into extensions as [`RequestId`] and onto the response |
-//! | [`LoggerLayer`] | [`logger`] | a line per request: method, path, status, duration, request id |
-//! | [`MetricsLayer`] | [`metrics`] | counts and durations into `toxi_utils::GLOBAL_METRICS` |
-//! | [`SecurityHeadersLayer`] | [`security_headers`] | CSP, HSTS, `X-Frame-Options` and three more |
-//! | [`CsrfLayer`] | [`csrf`] | double submit check on POST, PUT, DELETE and PATCH |
-//! | [`CompressLayer`] | [`compression`] | gzip or deflate, by what the client asked for |
-//! | [`CacheLayer`] | [`cache`] | stores a response and serves it again, by method, URI and `accept-encoding` |
-//!
-//! ## Not layers
-//!
-//! | | Module | What it is |
-//! |---|---|---|
-//! | [`RateLimiter`] | [`rate_limit`] | a sliding window limiter you call from a handler |
-//! | [`TimeoutMiddleware`] | [`timeout`] | wraps a future with a deadline |
-//! | [`add_server_header`] | [`server_header`] | sets `Server` and `X-Powered-By` on a response |
-//!
-//! CORS is `Server::with_cors(CorsConfig)` in toxi-core. The [`CorsLayer`]
-//! and [`CompressionLayer`] re-exported here are tower-http's, which work
-//! on `http::Request` and cannot wrap a Toxi handler.
-//!
-//! ## Stacking them
-//!
-//! [`ServiceBuilder`] applies layers outside in, so the first one listed is
-//! the outermost and the last to see the response.
+//! Ready-made middleware for Toxi apps. Stack the layers with
+//! [`ServiceBuilder`] around a `Router`; the first `.layer()` is the
+//! outermost.
 //!
 //! ```rust,no_run
 //! use toxi_core::{Request, Response, Result, Router};
@@ -56,12 +24,35 @@
 //! # }
 //! ```
 //!
+//! ## Layers
+//!
+//! | Layer | What it does |
+//! |---|---|
+//! | [`RequestIdLayer`] | keeps or creates an `x-request-id`, readable as [`RequestId`] |
+//! | [`LoggerLayer`] | one log line per request |
+//! | [`MetricsLayer`] | request counts and durations into `toxi_utils::GLOBAL_METRICS` |
+//! | [`SecurityHeadersLayer`] | CSP, HSTS, `x-frame-options` and more |
+//! | [`CsrfLayer`] | CSRF token check on `POST`, `PUT`, `PATCH` and `DELETE` |
+//! | [`CompressLayer`] | gzip or deflate responses |
+//! | [`CacheLayer`] | in-memory response cache |
+//!
+//! ## Helpers
+//!
+//! | Helper | What it does |
+//! |---|---|
+//! | [`RateLimiter`] | sliding window rate limiter you call from a handler |
+//! | [`TimeoutMiddleware`] | a deadline for any future |
+//! | [`add_server_header`] | sets `server` and `x-powered-by` |
+//!
+//! For CORS use `Server::with_cors(CorsConfig)` from toxi-core. The
+//! [`CorsLayer`] and `CompressionLayer` re-exported here are tower-http's
+//! and work on plain `http` services, not on a Toxi `Router`.
+//!
 //! ## Features
 //!
-//! `db-rate-limit` brings [`RateLimiter::with_db`] and toxi-db.
-//! `tower-http-full` brings every tower-http layer and the
-//! [`CompressionLayer`] re-export; without it tower-http is cut down to
-//! `cors`. Both are on by default here.
+//! Both on by default. `db-rate-limit` adds [`RateLimiter::with_db`].
+//! `tower-http-full` adds every tower-http layer and the
+//! `CompressionLayer` re-export.
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
@@ -71,10 +62,8 @@ pub struct ReadmeExamples;
 #[doc = include_str!("../docs/layers.md")]
 pub struct LayerReferenceExamples;
 
-/// Re-export commonly used tower-http middleware.
-// tower-http's CompressionLayer changes the body type, so it cannot wrap a
-// Toxi handler. Kept for use with ServiceBuilder below the framework; `Compress`
-// is the one that works in a Toxi stack.
+/// tower-http's compression layer, for plain `http` services. In a Toxi
+/// stack use [`CompressLayer`].
 #[cfg(feature = "tower-http-full")]
 pub use tower_http::compression::CompressionLayer;
 pub use compression::{Compress, CompressLayer};

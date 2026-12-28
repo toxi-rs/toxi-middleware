@@ -1,9 +1,5 @@
-//! Response compression that actually wraps a Toxi handler.
-//!
-//! tower-http's CompressionLayer changes the response body type, and an
-//! `Endpoint` has to hand back a `ToxiResponse`, so it cannot sit in a Toxi
-//! stack at all. Applications were compressing by hand in the handler, setting
-//! `Content-Encoding` themselves. This does it once, in the right place.
+//! Response compression for a Toxi stack: gzip or deflate, whichever the
+//! client asked for.
 //!
 //! ```rust
 //! use toxi_core::{Request, Response, Result, Router};
