@@ -28,6 +28,17 @@ which remains the full documentation hub.
 - The rate limiter drops idle callers automatically.
 - flate2 uses the zlib-rs backend, and the dependency tree is smaller.
 - Needs toxi-utils 4.
+- The minimum supported Rust version is now 1.89.
+
+### Fixed
+
+- CSRF protection accepted no correct client in 3.x: the cookie was cut at the first `=` of its base64 padding, so it never matched its own token. Cookie names are matched exactly now.
+- `CacheLayer` caches. In 3.x it computed a decision, discarded it and forwarded every request.
+
+### Security
+
+- The request id taken from a caller is bounded and checked before it reaches the logs, so a caller cannot forge log lines through `x-request-id`.
+- `FrameOptions::Allow` no longer drops `x-content-type-options`, `x-xss-protection` and `referrer-policy` along with `x-frame-options`.
 
 ## 3.1.3 - 2026-12-17
 

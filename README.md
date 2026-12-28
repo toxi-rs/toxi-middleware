@@ -234,7 +234,7 @@ toxi-middleware = { version = "4", default-features = false }
 
 ## More
 
-[docs/layers.md](docs/layers.md) covers every layer in detail: each setting,
+[docs/layers.md](https://github.com/toxi-rs/toxi-middleware/blob/main/docs/layers.md) covers every layer in detail: each setting,
 its default, and the headers it reads and writes.
 
 [Docs](https://rust-toxi.dev/docs/toxi-middleware) ·
