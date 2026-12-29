@@ -1,4 +1,4 @@
-use toxi_core::{ToxiRequest, ToxiResponse, Error as CoreError};
+use toxi_core::{ToxiRequest, Error as CoreError};
 use tower::{Service, Layer};
 use std::task::{Context, Poll};
 use std::future::Future;
@@ -90,15 +90,17 @@ impl<S> CsrfMiddleware<S> {
 
 impl<S> Service<ToxiRequest> for CsrfMiddleware<S>
 where
-    S: Service<ToxiRequest, Response = ToxiResponse, Error = CoreError> + Clone + Send + 'static,
+    S: Service<ToxiRequest> + Clone + Send + 'static,
     S::Future: Send + 'static,
+    S::Response: toxi_core::service::IntoServiceResponse,
+    S::Error: Into<toxi_core::service::BoxError> + 'static,
 {
-    type Response = S::Response;
-    type Error = S::Error;
+    type Response = toxi_core::service::HttpResponse;
+    type Error = toxi_core::Error;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx)
+        self.inner.poll_ready(cx).map_err(toxi_core::service::into_error)
     }
 
     fn call(&mut self, req: ToxiRequest) -> Self::Future {
@@ -124,7 +126,7 @@ where
         let mut inner = self.inner.clone();
         let token_length = self.config.token_length;
 
-        Box::pin(async move {
+        Box::pin(crate::error_response::outgoing(async move {
             // Validate CSRF for state-changing methods
             if !is_exempt && (method == "POST" || method == "PUT" || method == "DELETE" || method == "PATCH") {
                 match (header_token, cookie_token.clone()) {
@@ -139,7 +141,7 @@ where
                 }
             }
 
-            let mut response = inner.call(req).await?;
+            let mut response = toxi_core::service::normalize(inner.call(req)).await?;
 
             // Set CSRF token cookie if not present
             if cookie_token.is_none() {
@@ -155,7 +157,7 @@ where
             }
 
             Ok(response)
-        })
+        }))
     }
 }
 

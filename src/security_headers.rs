@@ -1,4 +1,4 @@
-use toxi_core::{ToxiRequest, ToxiResponse, Error as CoreError};
+use toxi_core::ToxiRequest;
 use tower::{Service, Layer};
 use std::task::{Context, Poll};
 use std::future::Future;
@@ -71,29 +71,31 @@ impl<S> SecurityHeadersMiddleware<S> {
 
 impl<S> Service<ToxiRequest> for SecurityHeadersMiddleware<S>
 where
-    S: Service<ToxiRequest, Response = ToxiResponse, Error = CoreError> + Clone + Send + 'static,
+    S: Service<ToxiRequest> + Clone + Send + 'static,
     S::Future: Send + 'static,
+    S::Response: toxi_core::service::IntoServiceResponse,
+    S::Error: Into<toxi_core::service::BoxError> + 'static,
 {
-    type Response = S::Response;
-    type Error = S::Error;
+    type Response = toxi_core::service::HttpResponse;
+    type Error = toxi_core::Error;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx)
+        self.inner.poll_ready(cx).map_err(toxi_core::service::into_error)
     }
 
     fn call(&mut self, req: ToxiRequest) -> Self::Future {
         let config = self.config.clone();
         let mut inner = self.inner.clone();
 
-        Box::pin(async move {
-            let mut response = match inner.call(req).await {
+        Box::pin(crate::error_response::outgoing(async move {
+            let mut response = match toxi_core::service::normalize(inner.call(req)).await {
                 Ok(response) => response,
                 Err(error) => crate::error_response::into_response(error),
             };
             apply(response.headers_mut(), &config);
             Ok(response)
-        })
+        }))
     }
 }
 

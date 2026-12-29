@@ -1,6 +1,6 @@
 use std::task::{Context, Poll};
 use tower::{Service, Layer};
-use toxi_core::{ToxiRequest, ToxiResponse, Error};
+use toxi_core::ToxiRequest;
 use toxi_utils::GLOBAL_METRICS;
 use std::future::Future;
 use std::pin::Pin;
@@ -21,15 +21,17 @@ impl<S> Metrics<S> {
 
 impl<S> Service<ToxiRequest> for Metrics<S>
 where
-    S: Service<ToxiRequest, Response = ToxiResponse, Error = Error> + Clone + Send + 'static,
+    S: Service<ToxiRequest> + Clone + Send + 'static,
     S::Future: Send + 'static,
+    S::Response: toxi_core::service::IntoServiceResponse,
+    S::Error: Into<toxi_core::service::BoxError> + 'static,
 {
-    type Response = S::Response;
-    type Error = S::Error;
+    type Response = toxi_core::service::HttpResponse;
+    type Error = toxi_core::Error;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx)
+        self.inner.poll_ready(cx).map_err(toxi_core::service::into_error)
     }
 
     fn call(&mut self, req: ToxiRequest) -> Self::Future {
@@ -37,9 +39,9 @@ where
         GLOBAL_METRICS.increment_concurrent();
         
         let path = req.uri().path().to_string();
-        let fut = self.inner.call(req);
+        let fut = toxi_core::service::normalize(self.inner.call(req));
         
-        Box::pin(async move {
+        Box::pin(crate::error_response::outgoing(async move {
             let res = fut.await;
             GLOBAL_METRICS.decrement_concurrent();
             let duration_ms = start.elapsed().as_millis() as u64;
@@ -54,7 +56,7 @@ where
                 }
             }
             res
-        })
+        }))
     }
 }
 

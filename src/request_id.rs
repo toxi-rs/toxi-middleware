@@ -1,4 +1,6 @@
-use toxi_core::{ToxiRequest, ToxiResponse,  Error as CoreError};
+use toxi_core::ToxiRequest;
+#[cfg(test)]
+use toxi_core::{ToxiResponse, Error as CoreError};
 use tower::{Service, Layer};
 use std::task::{Context, Poll};
 use std::future::Future;
@@ -60,15 +62,17 @@ impl<S> RequestIdMiddleware<S> {
 
 impl<S> Service<ToxiRequest> for RequestIdMiddleware<S>
 where
-    S: Service<ToxiRequest, Response = ToxiResponse, Error = CoreError> + Clone + Send + 'static,
+    S: Service<ToxiRequest> + Clone + Send + 'static,
     S::Future: Send + 'static,
+    S::Response: toxi_core::service::IntoServiceResponse,
+    S::Error: Into<toxi_core::service::BoxError> + 'static,
 {
-    type Response = S::Response;
-    type Error = S::Error;
+    type Response = toxi_core::service::HttpResponse;
+    type Error = toxi_core::Error;
     type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        self.inner.poll_ready(cx)
+        self.inner.poll_ready(cx).map_err(toxi_core::service::into_error)
     }
 
     fn call(&mut self, req: ToxiRequest) -> Self::Future {
@@ -83,11 +87,11 @@ where
 
         let mut inner = self.inner.clone();
 
-        Box::pin(async move {
+        Box::pin(crate::error_response::outgoing(async move {
             let mut req = req;
             req.extensions_mut().insert(RequestId(request_id.clone()));
             // an error becomes its response here, so it carries the id too
-            let mut response = match inner.call(req).await {
+            let mut response = match toxi_core::service::normalize(inner.call(req)).await {
                 Ok(response) => response,
                 Err(error) => crate::error_response::into_response(error),
             };
@@ -98,7 +102,7 @@ where
             }
 
             Ok(response)
-        })
+        }))
     }
 }
 
@@ -194,7 +198,6 @@ mod tests {
             .map(|v| v.to_str().unwrap().to_string())
             .unwrap_or_default();
         let body = res
-            .into_inner()
             .into_body()
             .collect()
             .await

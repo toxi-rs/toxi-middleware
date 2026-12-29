@@ -18,6 +18,7 @@ which remains the full documentation hub.
 
 ### Changed
 
+- Every layer answers `http::Response<Body>` and takes any inner service whose response is a `Response` or an `http::Response<B>` and whose error converts into a boxed error, so tower-http layers sit above or below them in one `ServiceBuilder`, around a `Router`.
 - **Breaking:** the request id is stored in request extensions as `RequestId` instead of `String`.
 - **Breaking:** `CacheMiddleware` takes a `ToxiRequest` and is `Clone`, so it can sit anywhere in a stack.
 - **Breaking:** `CacheConfig` has new `max_bytes` and `max_body_bytes` fields. Use `..CacheConfig::default()` in struct literals.

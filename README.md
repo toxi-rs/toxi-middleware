@@ -62,9 +62,30 @@ And three helpers that are not layers:
 | `TimeoutMiddleware` | puts a deadline on any future |
 | `add_server_header` | sets `server` and `x-powered-by` on a response |
 
-For CORS, use `Server::with_cors(CorsConfig)` from toxi-core. The
-`CorsLayer` and `CompressionLayer` re-exported here are tower-http's; they
-work on plain `http` services and do not wrap a Toxi `Router`.
+For CORS, use `Server::with_cors(CorsConfig)` from toxi-core, or the
+re-exported tower-http `CorsLayer`. tower-http layers, `CorsLayer` and
+`CompressionLayer` included, wrap a `Router` directly and mix with the
+layers here in any order:
+
+```rust
+use toxi_core::{Request, Response, Result, Router};
+use toxi_middleware::{CorsLayer, LoggerLayer, RequestIdLayer, ServiceBuilder};
+
+# async fn hello(_req: Request) -> Result<Response> { Ok(Response::text("hi")) }
+let mut router = Router::new();
+router.get("/", hello);
+
+let app = ServiceBuilder::new()
+    .layer(CorsLayer::permissive())
+    .layer(RequestIdLayer::new())
+    .layer(LoggerLayer)
+    .service(router);
+# let _ = app;
+```
+
+Every layer here answers `http::Response<Body>` and takes any service
+whose response is a `Response` or an `http::Response`, so either can sit
+on the other.
 
 ## A full stack, in order
 

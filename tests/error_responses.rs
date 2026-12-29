@@ -68,7 +68,7 @@ async fn a_server_error_keeps_its_status_and_body_shape() {
     assert_eq!(res.status(), 500);
     assert!(res.headers().contains_key("x-request-id"));
     assert!(res.headers().contains_key("strict-transport-security"));
-    let body = res.into_inner().into_body().collect().await.unwrap().to_bytes();
+    let body = res.into_body().collect().await.unwrap().to_bytes();
     let expected = toxi_core::error::error_body(&Error::InternalServerError("db down".into()));
     assert_eq!(body.as_ref(), expected.as_slice());
 }

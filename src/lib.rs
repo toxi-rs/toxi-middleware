@@ -44,9 +44,11 @@
 //! | [`TimeoutMiddleware`] | a deadline for any future |
 //! | [`add_server_header`] | sets `server` and `x-powered-by` |
 //!
-//! For CORS use `Server::with_cors(CorsConfig)` from toxi-core. The
-//! [`CorsLayer`] and `CompressionLayer` re-exported here are tower-http's
-//! and work on plain `http` services, not on a Toxi `Router`.
+//! For CORS use `Server::with_cors(CorsConfig)` from toxi-core, or the
+//! re-exported tower-http [`CorsLayer`]. tower-http layers, including the
+//! re-exported `CompressionLayer`, wrap a `Router` directly and stack with
+//! the layers here in any order: every layer in this crate answers
+//! `http::Response<Body>`, which is what tower-http expects underneath it.
 //!
 //! ## Features
 //!

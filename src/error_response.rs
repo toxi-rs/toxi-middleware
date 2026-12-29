@@ -19,3 +19,12 @@ pub(crate) fn into_response(error: Error) -> ToxiResponse {
     }
     ToxiResponse::from(error)
 }
+
+/// What every layer here answers with: `http::Response<Body>`, so a
+/// tower-http layer can sit outside it.
+pub(crate) async fn outgoing<F>(work: F) -> Result<toxi_core::service::HttpResponse, Error>
+where
+    F: std::future::Future<Output = Result<ToxiResponse, Error>>,
+{
+    work.await.map(ToxiResponse::into_inner)
+}
