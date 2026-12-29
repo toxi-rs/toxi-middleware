@@ -94,6 +94,7 @@ pub mod server_header;
 
 /// Response caching: a bounded store, a TTL and the rules for what may
 /// be kept.
+#[allow(rustdoc::redundant_explicit_links)]
 pub mod cache;
 
 /// Metrics collection middleware (request duration, counts).
