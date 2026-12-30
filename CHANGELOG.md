@@ -51,8 +51,8 @@ Response caching and per-route compression that cost the routes you leave out no
 
 ### Fixed
 
-- CSRF protection accepted no correct client in 3.x: the cookie was cut at the first `=` of its base64 padding, so it never matched its own token. Cookie names are matched exactly now.
-- `CacheLayer` caches. In 3.x it computed a decision, discarded it and forwarded every request.
+- CSRF cookies are read whole and cookie names are matched exactly, so a client with the right token passes.
+- `CacheLayer` serves cached responses.
 
 ### Security
 
