@@ -68,7 +68,7 @@ pub struct LayerReferenceExamples;
 /// stack use [`CompressLayer`].
 #[cfg(feature = "tower-http-full")]
 pub use tower_http::compression::CompressionLayer;
-pub use compression::{Compress, CompressLayer};
+pub use compression::{Compress, CompressEndpoint, CompressLayer, CompressRoutes};
 pub use tower_http::cors::{CorsLayer, Any};
 
 /// Request/response logging middleware.

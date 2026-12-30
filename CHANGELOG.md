@@ -8,6 +8,7 @@ which remains the full documentation hub.
 
 ### Added
 
+- `CompressLayer::each_route` compresses only the routes registered after it, so the rest of the router pays nothing for compression (`CompressRoutes`, `CompressEndpoint`).
 - `CacheLayer` caches responses in memory and serves them again. Cached responses carry `age` and `x-cache: HIT`.
 - The cache is limited by entry count (`max_entries`) and total size (`max_bytes`), and only stores bodies of known length up to `max_body_bytes`.
 - Cache keys include the method, full URI and `accept-encoding`. With `cache_post` on, a `POST` key also includes a hash of the body.

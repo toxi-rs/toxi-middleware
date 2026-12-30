@@ -27,7 +27,9 @@ use toxi_core::service::NormalizedFuture;
 use toxi_core::{Error as CoreError, ToxiRequest, ToxiResponse};
 
 mod encode;
+mod routes;
 use encode::encode;
+pub use routes::{CompressEndpoint, CompressRoutes};
 
 /// What the client said it would accept, and we can produce.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -168,6 +170,15 @@ impl CompressLayer {
     }
 }
 
+impl CompressLayer {
+    /// The same settings, applied route by route: only routes registered
+    /// after `router.layer(..)` are wrapped, and the rest of the router
+    /// does no extra work. See [`CompressRoutes`].
+    pub fn each_route(self) -> CompressRoutes {
+        CompressRoutes { level: self.level, min_size: self.min_size }
+    }
+}
+
 impl Default for CompressLayer {
     fn default() -> Self {
         Self::new()
@@ -213,70 +224,59 @@ where
         };
 
         let work = Box::pin(crate::error_response::outgoing(async move {
-            let response = future.await?;
-
-            let (mut parts, body) = response.0.into_parts();
-
-            // Someone upstream already encoded it; leave it alone.
-            if parts.headers.contains_key(CONTENT_ENCODING) {
-                return Ok(ToxiResponse(http::Response::from_parts(parts, body)));
-            }
-            if !worth_compressing(parts.headers.get(CONTENT_TYPE)) {
-                return Ok(ToxiResponse(http::Response::from_parts(parts, body)));
-            }
-
-            let collected = body
-                .collect()
-                .await
-                .map_err(|e| CoreError::InternalServerError(format!("reading body: {e}")))?
-                .to_bytes();
-
-            // Tell caches the answer varies, whether or not we compress this one.
-            parts
-                .headers
-                .insert(VARY, HeaderValue::from_static("accept-encoding"));
-
-            if collected.len() < min_size {
-                return Ok(ToxiResponse(http::Response::from_parts(
-                    parts,
-                    full_body(collected),
-                )));
-            }
-
-            let compressed = match encode(&collected, encoding, level) {
-                Ok(bytes) => bytes,
-                // If compression fails there is still a perfectly good body.
-                Err(e) => {
-                    log::warn!("compression failed, sending uncompressed: {e}");
-                    return Ok(ToxiResponse(http::Response::from_parts(
-                        parts,
-                        full_body(collected),
-                    )));
-                }
-            };
-
-            // Losing to the compressor happens on small or random data.
-            if compressed.len() >= collected.len() {
-                return Ok(ToxiResponse(http::Response::from_parts(
-                    parts,
-                    full_body(collected),
-                )));
-            }
-
-            parts.headers.insert(CONTENT_ENCODING, encoding.header());
-            parts.headers.insert(
-                CONTENT_LENGTH,
-                HeaderValue::from_str(&compressed.len().to_string())
-                    .unwrap_or_else(|_| HeaderValue::from_static("0")),
-            );
-
-            Ok(ToxiResponse(http::Response::from_parts(
-                parts,
-                full_body(bytes::Bytes::from(compressed)),
-            )))
+            shrink(future.await?, encoding, level, min_size).await
         }));
         CompressFuture { kind: Kind::Work { work } }
     }
+}
+
+/// Compress one response if it is worth it. Shared by the layer and the
+/// per-route version.
+async fn shrink(
+    response: ToxiResponse,
+    encoding: Encoding,
+    level: u32,
+    min_size: usize,
+) -> Result<ToxiResponse, CoreError> {
+    let (mut parts, body) = response.0.into_parts();
+
+    // Someone upstream already encoded it; leave it alone.
+    if parts.headers.contains_key(CONTENT_ENCODING) || !worth_compressing(parts.headers.get(CONTENT_TYPE)) {
+        return Ok(ToxiResponse(http::Response::from_parts(parts, body)));
+    }
+
+    let collected = body
+        .collect()
+        .await
+        .map_err(|e| CoreError::InternalServerError(format!("reading body: {e}")))?
+        .to_bytes();
+
+    // Tell caches the answer varies, whether or not we compress this one.
+    parts.headers.insert(VARY, HeaderValue::from_static("accept-encoding"));
+
+    let as_is = |parts, collected| Ok(ToxiResponse(http::Response::from_parts(parts, full_body(collected))));
+    if collected.len() < min_size {
+        return as_is(parts, collected);
+    }
+    let compressed = match encode(&collected, encoding, level) {
+        Ok(bytes) => bytes,
+        // If compression fails there is still a perfectly good body.
+        Err(e) => {
+            log::warn!("compression failed, sending uncompressed: {e}");
+            return as_is(parts, collected);
+        }
+    };
+    // Losing to the compressor happens on small or random data.
+    if compressed.len() >= collected.len() {
+        return as_is(parts, collected);
+    }
+
+    parts.headers.insert(CONTENT_ENCODING, encoding.header());
+    parts.headers.insert(
+        CONTENT_LENGTH,
+        HeaderValue::from_str(&compressed.len().to_string()).unwrap_or_else(|_| HeaderValue::from_static("0")),
+    );
+    Ok(ToxiResponse(http::Response::from_parts(parts, full_body(bytes::Bytes::from(compressed)))))
 }
 
 type Work = Pin<Box<dyn Future<Output = Result<toxi_core::service::HttpResponse, CoreError>> + Send>>;
