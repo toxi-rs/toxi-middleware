@@ -19,6 +19,8 @@ which remains the full documentation hub.
 
 ## 4.0.0 - 2026-12-18
 
+Response caching and per-route compression that cost the routes you leave out nothing.
+
 ### Added
 
 - `CompressLayer::each_route` compresses only the routes registered after it, so the rest of the router pays nothing for compression (`CompressRoutes`, `CompressEndpoint`).
