@@ -148,7 +148,10 @@ let _custom = CsrfLayer::new(CsrfConfig {
 | `exempt_paths` | empty | path prefixes that skip the check |
 
 **What is checked.** `POST`, `PUT`, `PATCH` and `DELETE` must send the same
-token in the `x-csrf-token` header and in the `csrf_token` cookie. `GET`,
+token as the `csrf_token` cookie, either in the `x-csrf-token` header or in
+a `csrf_token` field of a urlencoded or multipart form. To find the field
+the layer reads the form body, under the server's body limit, and passes
+it on to the handler unchanged. A request with the header is not read. `GET`,
 `HEAD` and `OPTIONS` pass through. A path that starts with one of
 `exempt_paths` is skipped; note that `"/web"` matches `/webhooks` and
 `/website` too, so end prefixes with `/` where it matters.
@@ -169,8 +172,28 @@ The token is url-safe base64. The cookie is added alongside any cookies
 your handler sets.
 
 **Getting the token to the client.** The cookie is `HttpOnly`, so page
-JavaScript cannot read it. Render the token into the page from the server,
-as a hidden form field or a meta tag, and send it back in `x-csrf-token`.
+JavaScript cannot read it. Every request through the layer carries the
+token, and a handler takes it as a `CsrfToken` argument:
+
+```rust
+use toxi_core::{Response, Result};
+use toxi_middleware::CsrfToken;
+
+async fn form(csrf: CsrfToken) -> Result<Response> {
+    Ok(Response::html(format!(
+        r#"<meta name="csrf-token" content="{}">
+<form method="post">{}<button>Send</button></form>"#,
+        csrf.as_str(),
+        csrf.hidden_input(),
+    )))
+}
+# fn main() {}
+```
+
+`hidden_input()` writes `<input type="hidden" name="csrf_token" value="...">`
+for a form. For `fetch`, read the meta tag and send it in `x-csrf-token`.
+On a first visit the token is the one the response is about to set as the
+cookie. A cookie that does not look like a token Toxi issued is replaced.
 
 ---
 
@@ -290,9 +313,48 @@ without calling the layers beneath it.
 
 ---
 
+## `RateLimitLayer`
+
+```rust
+use std::sync::Arc;
+use toxi_middleware::{RateLimitConfig, RateLimitLayer, RateLimiter};
+
+let config = RateLimitConfig { requests_per_minute: 60, requests_per_hour: None };
+
+// client IP from a header your proxy sets
+let _by_ip = RateLimitLayer::trusted_header(config.clone(), "x-forwarded-for");
+
+// any key you like
+let _by_key = RateLimitLayer::by_key(config.clone(), |req| {
+    req.headers().get("x-api-key")?.to_str().ok().map(str::to_string)
+});
+
+// two layers counting in one limiter, kept apart by scope
+let shared = Arc::new(RateLimiter::new(config.clone()));
+let _a = RateLimitLayer::by_key(config.clone(), |_| None).with_limiter(shared.clone()).scope("a");
+```
+
+A client over the limit gets `429 Too Many Requests` and a `retry-after`
+header with the seconds until it may try again. The handler does not run.
+All routes under one layer share one allowance per client.
+
+`trusted_header` takes the client IP from the named header. For a list
+such as `x-forwarded-for` it takes the last entry, the one your proxy
+added, and drops a port after the address. Only name a header your proxy
+always overwrites, since a client can send any header it likes.
+
+When there is no key, a `SocketAddr` in the request extensions is used if
+something put one there. Toxi's server does not attach the peer address,
+so without a header or key all such requests share one allowance.
+
+`with_limiter` counts in a limiter you built, for example one made with
+`with_db`, or one a handler also checks.
+
+---
+
 ## `RateLimiter`
 
-An object you call, not a layer.
+The limiter behind `RateLimitLayer`, for calling from a handler.
 
 ```rust
 use toxi_middleware::{RateLimitConfig, RateLimiter};
@@ -318,6 +380,7 @@ assert!(limiter.check("198.51.100.4", "list_users").await);
 | `new(config)` | in-memory limiter |
 | `with_db(config, db)` | also records per-minute counts in a `rate_limits` table; needs `db-rate-limit` |
 | `check(identifier, endpoint) -> bool` | allows or refuses, and counts the request if allowed |
+| `try_acquire(identifier, endpoint) -> Result<(), Duration>` | the same, and a refusal says how long to wait |
 | `get_remaining(identifier, endpoint) -> u32` | what is left of this minute's allowance, without counting |
 | `cleanup()` | drops callers with no requests in the last hour |
 

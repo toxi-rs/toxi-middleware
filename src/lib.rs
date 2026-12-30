@@ -32,7 +32,8 @@
 //! | [`LoggerLayer`] | one log line per request |
 //! | [`MetricsLayer`] | request counts and durations into `toxi_utils::GLOBAL_METRICS` |
 //! | [`SecurityHeadersLayer`] | CSP, HSTS, `x-frame-options` and more |
-//! | [`CsrfLayer`] | CSRF token check on `POST`, `PUT`, `PATCH` and `DELETE` |
+//! | [`CsrfLayer`] | CSRF token check on `POST`, `PUT`, `PATCH` and `DELETE`, from a header or a form field; handlers get the token as [`CsrfToken`] |
+//! | [`RateLimitLayer`] | per-client rate limit, `429` with `retry-after` |
 //! | [`CompressLayer`] | gzip or deflate responses |
 //! | [`CacheLayer`] | in-memory response cache |
 //!
@@ -40,7 +41,7 @@
 //!
 //! | Helper | What it does |
 //! |---|---|
-//! | [`RateLimiter`] | sliding window rate limiter you call from a handler |
+//! | [`RateLimiter`] | the sliding window limiter behind `RateLimitLayer`, to call from a handler |
 //! | [`TimeoutMiddleware`] | a deadline for any future |
 //! | [`add_server_header`] | sets `server` and `x-powered-by` |
 //!
@@ -83,7 +84,7 @@ pub mod security_headers;
 /// CSRF protection middleware.
 pub mod csrf;
 
-/// Token-bucket rate limiting middleware.
+/// Sliding window rate limiting, as a layer or called directly.
 pub mod rate_limit;
 
 /// A deadline you wrap a future in, and a request id helper.
@@ -109,8 +110,8 @@ mod error_response;
 pub use logger::LoggerLayer;
 pub use request_id::{RequestId, RequestIdLayer, RequestIdMiddleware};
 pub use security_headers::{SecurityHeadersLayer, SecurityHeadersConfig, FrameOptions};
-pub use csrf::{CsrfLayer, CsrfConfig};
-pub use rate_limit::{RateLimiter, RateLimitConfig};
+pub use csrf::{CsrfLayer, CsrfConfig, CsrfToken};
+pub use rate_limit::{RateLimiter, RateLimitConfig, RateLimitLayer};
 pub use timeout::{TimeoutMiddleware, TimeoutError};
 pub use server_header::add_server_header;
 pub use cache::{CacheLayer, CacheMiddleware, CacheConfig, CacheLayerBuilder};

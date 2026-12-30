@@ -50,7 +50,8 @@ async fn main() -> Result<()> {
 | `LoggerLayer` | logs one line per request: method, path, status, duration, request id |
 | `MetricsLayer` | records request counts and durations for `toxi_utils::render_prometheus()` |
 | `SecurityHeadersLayer` | sets CSP, HSTS, `x-frame-options` and other security headers |
-| `CsrfLayer` | checks a CSRF token on `POST`, `PUT`, `PATCH` and `DELETE` |
+| `CsrfLayer` | checks a CSRF token on `POST`, `PUT`, `PATCH` and `DELETE`, sent in a header or a form field |
+| `RateLimitLayer` | limits requests per client and answers `429` with `retry-after` |
 | `CompressLayer` | gzip or deflate, whichever the client asked for |
 | `CacheLayer` | stores successful responses in memory and serves them again |
 
@@ -58,7 +59,7 @@ And three helpers that are not layers:
 
 | Helper | What it does |
 |---|---|
-| `RateLimiter` | a sliding window limiter you call from a handler |
+| `RateLimiter` | the limiter behind `RateLimitLayer`, to call from a handler yourself |
 | `TimeoutMiddleware` | puts a deadline on any future |
 | `add_server_header` | sets `server` and `x-powered-by` on a response |
 
@@ -145,7 +146,36 @@ async fn whoami(req: Request) -> Result<Response> {
 An incoming `x-request-id` is kept if it is 1 to 128 visible ASCII
 characters with no `"` or `\`. Otherwise a new UUID is used.
 
-### Rate limit a route
+### Rate limit a group of routes
+
+```rust
+use toxi_core::{Request, Response, Result, Router};
+use toxi_middleware::{RateLimitConfig, RateLimitLayer, ServiceBuilder};
+
+# async fn list(_req: Request) -> Result<Response> { Ok(Response::text("[]")) }
+# fn main() {
+let mut api = Router::new();
+api.get("/orders", list);
+
+// behind a proxy that sets x-real-ip to the client address
+let service = ServiceBuilder::new()
+    .layer(RateLimitLayer::trusted_header(
+        RateLimitConfig { requests_per_minute: 60, requests_per_hour: Some(1000) },
+        "x-real-ip",
+    ))
+    .service(api);
+# let _ = service;
+# }
+```
+
+A client over the limit gets `429 Too Many Requests` with `retry-after`
+in seconds. Only name a header your proxy always sets; clients can send
+any header. To limit by something else, such as an API key, use
+`RateLimitLayer::by_key(config, |req| ...)`. Toxi's server does not attach
+the peer address to requests, so without a header or a key every caller
+shares one allowance.
+
+### Rate limit inside a handler
 
 ```rust
 use std::sync::LazyLock;
@@ -205,8 +235,25 @@ let _layer = CsrfLayer::new(CsrfConfig {
 ```
 
 The layer sets a `csrf_token` cookie, and unsafe requests must send the
-same value in an `x-csrf-token` header. The cookie is `HttpOnly`, so
-render the token into the page from the server for your JavaScript to use.
+same value back, in an `x-csrf-token` header or a `csrf_token` form field.
+The cookie is `HttpOnly`, so the page gets the token from the server: a
+handler takes a `CsrfToken` and renders it into the form.
+
+```rust
+use toxi_core::{Response, Result};
+use toxi_middleware::CsrfToken;
+
+async fn edit_profile(csrf: CsrfToken) -> Result<Response> {
+    Ok(Response::html(format!(
+        r#"<form method="post" action="/profile">{}<input name="bio"><button>Save</button></form>"#,
+        csrf.hidden_input()
+    )))
+}
+# fn main() {}
+```
+
+For `fetch`, put `csrf.as_str()` in a meta tag and send it in the
+`x-csrf-token` header. Plain and multipart forms both work.
 
 ### Response caching
 

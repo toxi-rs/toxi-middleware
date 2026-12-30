@@ -4,6 +4,19 @@ Per-crate history extracted from the monolith changelog
 ([toxi-rs/toxi-middleware](https://github.com/toxi-rs/toxi-middleware/blob/main/CHANGELOG.md)),
 which remains the full documentation hub.
 
+## Unreleased
+
+### Added
+
+- `RateLimitLayer` rate limits every route under it, per client. The client is the IP in a header your proxy sets (`RateLimitLayer::trusted_header`) or any key a closure picks (`RateLimitLayer::by_key`). A client over the limit gets `429` with `retry-after`.
+- `RateLimiter::try_acquire`, like `check` but a refusal says how long to wait.
+- `CsrfToken`, the request's CSRF token for a handler to render into the page, with `hidden_input()` for forms.
+- `CsrfLayer` accepts the token from a `csrf_token` form field, urlencoded or multipart, as well as the `x-csrf-token` header. The cookie stays `HttpOnly`.
+
+### Changed
+
+- A `csrf_token` cookie that does not look like a token Toxi issued is replaced with a new one.
+
 ## 4.0.0 - 2026-12-18
 
 ### Added

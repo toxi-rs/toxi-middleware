@@ -88,6 +88,16 @@ impl RateLimiter {
     /// for every URL they invent, which is both a way around the limit and a
     /// way to fill this map.
     pub async fn check(&self, identifier: &str, endpoint: &str) -> bool {
+        self.try_acquire(identifier, endpoint).await.is_ok()
+    }
+
+    /// Like [`RateLimiter::check`], but a refusal says how long until the
+    /// caller would be let through again, for a `retry-after` header.
+    pub async fn try_acquire(
+        &self,
+        identifier: &str,
+        endpoint: &str,
+    ) -> Result<(), std::time::Duration> {
         let now = chrono::Utc::now().timestamp();
         let minute_ago = now - 60;
         let hour_ago = now - 3600;
@@ -125,16 +135,23 @@ impl RateLimiter {
             .take_while(|&&ts| ts > minute_ago)
             .count() as u32;
 
-        // Check minute limit
+        // the wait is until the oldest entry in the full window falls out
+        let wait = |oldest: i64, window: i64| {
+            std::time::Duration::from_secs((oldest + window - now).max(1) as u64)
+        };
+
         if minute_count >= self.config.requests_per_minute {
-            return false;
+            // a limit of zero has no entry to wait on, so a full minute
+            let oldest = timestamps
+                .get(timestamps.len() - minute_count as usize)
+                .copied()
+                .unwrap_or(now);
+            return Err(wait(oldest, 60));
         }
 
-        // Check hour limit if configured
         if let Some(hour_limit) = self.config.requests_per_hour {
-            let hour_count = timestamps.len() as u32;
-            if hour_count >= hour_limit {
-                return false;
+            if timestamps.len() as u32 >= hour_limit {
+                return Err(wait(*timestamps.front().unwrap_or(&now), 3600));
             }
         }
 
@@ -151,8 +168,8 @@ impl RateLimiter {
                 let _ = Self::record_request(&*db_clone, &ident, &ep).await;
             });
         }
-        
-        true
+
+        Ok(())
     }
     
     /// Record request in database
@@ -235,8 +252,14 @@ impl RateLimiter {
     }
 }
 
+mod layer;
+pub use layer::{RateLimitLayer, RateLimitService};
+
 #[cfg(test)]
-mod tests {
+mod tests;
+
+#[cfg(test)]
+mod unit {
     use super::*;
 
     fn tight_config() -> RateLimitConfig {

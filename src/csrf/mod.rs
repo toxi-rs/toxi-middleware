@@ -8,25 +8,34 @@ use std::pin::Pin;
 use base64::{Engine as _, engine::general_purpose};
 use rand::Rng;
 
+mod token;
+pub use token::{CsrfToken, CSRF_FORM_FIELD};
+
 const CSRF_TOKEN_HEADER: &str = "x-csrf-token";
 const CSRF_COOKIE_NAME: &str = "csrf_token";
 
 /// Double submit CSRF check.
 ///
-/// `POST`, `PUT`, `DELETE` and `PATCH` have to carry the same token in the
-/// `x-csrf-token` header and in a `csrf_token` cookie; anything else, and
-/// anything under an exempt path prefix, passes through. A missing token
-/// is `Error::BadRequest("Missing CSRF token")` and a mismatch is
-/// `Error::BadRequest("Invalid CSRF token")`, both before the handler
-/// runs. The comparison runs over the whole value without an early exit.
+/// `POST`, `PUT`, `DELETE` and `PATCH` have to carry the same token as the
+/// `csrf_token` cookie, either in the `x-csrf-token` header or, for an HTML
+/// form, in a `csrf_token` form field (urlencoded or multipart). Anything
+/// else, and anything under an exempt path prefix, passes through. A
+/// missing token is `Error::BadRequest("Missing CSRF token")` and a
+/// mismatch is `Error::BadRequest("Invalid CSRF token")`, both before the
+/// handler runs. The comparison runs over the whole value without an
+/// early exit.
 ///
 /// A request arriving with no `csrf_token` cookie gets one on the
 /// response: `token_length` random bytes, url-safe base64 without
 /// padding, with `HttpOnly`, `Secure`, `SameSite=Strict` and `Path=/`.
-/// The encoding carries no `=`, so the value survives a cookie parsed on
-/// its first one. Being `HttpOnly`, it is not readable from page
-/// JavaScript, so render the token into the page server side for the
-/// client to put in the header.
+/// Page JavaScript cannot read it, so the handler renders the token into
+/// the page: take a [`CsrfToken`] argument and put
+/// [`CsrfToken::hidden_input`] inside the form, or the token in a meta tag
+/// for `fetch` to send back in the header.
+///
+/// To find the form field the layer reads the body, under the server's
+/// body limit, and hands it on to the handler unchanged. A request that
+/// sends the header is not read.
 #[derive(Clone)]
 pub struct CsrfMiddleware<S> {
     inner: S,
@@ -103,49 +112,54 @@ where
         self.inner.poll_ready(cx).map_err(toxi_core::service::into_error)
     }
 
-    fn call(&mut self, req: ToxiRequest) -> Self::Future {
-        let path = req.uri().path().to_string();
+    fn call(&mut self, mut req: ToxiRequest) -> Self::Future {
         let method = req.method().clone();
-        
-        // Check if path is exempt
-        let is_exempt =  self.is_exempt(&path);
-        
-        // Extract CSRF token from header
+        let unsafe_method = matches!(method.as_str(), "POST" | "PUT" | "DELETE" | "PATCH");
+        let needs_check = unsafe_method && !self.is_exempt(req.uri().path());
+
         let header_token = req
             .headers()
             .get(CSRF_TOKEN_HEADER)
             .and_then(|h| h.to_str().ok())
             .map(|s| s.to_string());
 
+        // a cookie that is not one of ours is treated as no cookie
         let cookie_token = req
             .headers()
             .get("cookie")
             .and_then(|h| h.to_str().ok())
-            .and_then(token_from_cookies);
+            .and_then(token_from_cookies)
+            .filter(|t| token::well_formed(t));
+
+        let issued = cookie_token
+            .is_none()
+            .then(|| CsrfMiddleware::<S>::generate_token(self.config.token_length));
+        let page_token = cookie_token.clone().or_else(|| issued.clone()).unwrap_or_default();
+        req.extensions_mut().insert(CsrfToken(page_token));
 
         let mut inner = self.inner.clone();
-        let token_length = self.config.token_length;
 
         Box::pin(crate::error_response::outgoing(async move {
-            // Validate CSRF for state-changing methods
-            if !is_exempt && (method == "POST" || method == "PUT" || method == "DELETE" || method == "PATCH") {
-                match (header_token, cookie_token.clone()) {
-                    (Some(h_token), Some(c_token)) => {
-                        if !CsrfMiddleware::<S>::verify_token(&h_token, &c_token) {
+            if needs_check {
+                let sent = match header_token {
+                    Some(t) => Some(t),
+                    None => token::from_form(&mut req).await?,
+                };
+                match (sent, cookie_token) {
+                    (Some(sent), Some(cookie)) => {
+                        if !CsrfMiddleware::<S>::verify_token(&sent, &cookie) {
                             return Err(CoreError::BadRequest("Invalid CSRF token".to_string()));
                         }
                     }
-                    _ => {
-                        return Err(CoreError::BadRequest("Missing CSRF token".to_string()));
-                    }
+                    _ => return Err(CoreError::BadRequest("Missing CSRF token".to_string())),
                 }
             }
 
             let mut response = toxi_core::service::normalize(inner.call(req)).await?;
 
-            // Set CSRF token cookie if not present
-            if cookie_token.is_none() {
-                let new_token = CsrfMiddleware::<S>::generate_token(token_length);
+            // the same token the handler was given, so a page rendered on
+            // this response matches the cookie it sets
+            if let Some(new_token) = issued {
                 let cookie_value = format!(
                     "{CSRF_COOKIE_NAME}={new_token}; HttpOnly; Secure; SameSite=Strict; Path=/"
                 );
@@ -200,6 +214,9 @@ fn token_from_cookies(cookies: &str) -> Option<String> {
         (name == CSRF_COOKIE_NAME).then(|| value.trim().to_string())
     })
 }
+
+#[cfg(test)]
+mod service_tests;
 
 #[cfg(test)]
 mod tests {
