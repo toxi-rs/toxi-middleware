@@ -2688,6 +2688,7 @@ dependencies = [
  "http-body",
  "http-body-util",
  "log",
+ "pin-project-lite",
  "rand 0.9.5",
  "sha2",
  "thiserror",

@@ -16,16 +16,18 @@
 //! JSON and HTML responses it is meant for rather than a long download.
 
 use std::future::Future;
-use std::io::Write;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-use flate2::write::{DeflateEncoder, GzEncoder};
 use http::header::{ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, VARY};
 use http::HeaderValue;
 use http_body_util::BodyExt;
 use tower::{Layer, Service};
+use toxi_core::service::NormalizedFuture;
 use toxi_core::{Error as CoreError, ToxiRequest, ToxiResponse};
+
+mod encode;
+use encode::encode;
 
 /// What the client said it would accept, and we can produce.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -184,22 +186,6 @@ impl<S> Layer<S> for CompressLayer {
     }
 }
 
-fn encode(bytes: &[u8], encoding: Encoding, level: u32) -> std::io::Result<Vec<u8>> {
-    let level = flate2::Compression::new(level);
-    match encoding {
-        Encoding::Gzip => {
-            let mut encoder = GzEncoder::new(Vec::with_capacity(bytes.len() / 3), level);
-            encoder.write_all(bytes)?;
-            encoder.finish()
-        }
-        Encoding::Deflate => {
-            let mut encoder = DeflateEncoder::new(Vec::with_capacity(bytes.len() / 3), level);
-            encoder.write_all(bytes)?;
-            encoder.finish()
-        }
-    }
-}
-
 impl<S> Service<ToxiRequest> for Compress<S>
 where
     S: Service<ToxiRequest> + Clone + Send + 'static,
@@ -209,7 +195,7 @@ where
 {
     type Response = toxi_core::service::HttpResponse;
     type Error = toxi_core::Error;
-    type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+    type Future = CompressFuture<S::Future>;
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
         self.inner.poll_ready(cx).map_err(toxi_core::service::into_error)
@@ -221,12 +207,13 @@ where
         let level = self.level;
         let min_size = self.min_size;
 
-        Box::pin(crate::error_response::outgoing(async move {
-            let response = future.await?;
+        // nothing asked for: no box, no extra await
+        let Some(encoding) = wanted else {
+            return CompressFuture { kind: Kind::Pass { future } };
+        };
 
-            let Some(encoding) = wanted else {
-                return Ok(response);
-            };
+        let work = Box::pin(crate::error_response::outgoing(async move {
+            let response = future.await?;
 
             let (mut parts, body) = response.0.into_parts();
 
@@ -287,7 +274,40 @@ where
                 parts,
                 full_body(bytes::Bytes::from(compressed)),
             )))
-        }))
+        }));
+        CompressFuture { kind: Kind::Work { work } }
+    }
+}
+
+type Work = Pin<Box<dyn Future<Output = Result<toxi_core::service::HttpResponse, CoreError>> + Send>>;
+
+pin_project_lite::pin_project! {
+    /// The future [`Compress`] returns.
+    pub struct CompressFuture<F> {
+        #[pin]
+        kind: Kind<F>,
+    }
+}
+
+pin_project_lite::pin_project! {
+    #[project = KindProj]
+    enum Kind<F> {
+        Pass { #[pin] future: NormalizedFuture<F> },
+        Work { work: Work },
+    }
+}
+
+impl<F> Future for CompressFuture<F>
+where
+    NormalizedFuture<F>: Future<Output = Result<ToxiResponse, CoreError>>,
+{
+    type Output = Result<toxi_core::service::HttpResponse, CoreError>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        match self.project().kind.project() {
+            KindProj::Pass { future } => future.poll(cx).map(|r| r.map(ToxiResponse::into_inner)),
+            KindProj::Work { work } => work.as_mut().poll(cx),
+        }
     }
 }
 

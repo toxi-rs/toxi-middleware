@@ -187,6 +187,9 @@ let _tuned = CompressLayer::new().level(1).min_size(4096);
 `CompressLayer` is the layer; `Compress` is the same thing as a service you
 can wrap around a router directly.
 
+Each thread that compresses keeps one encoder per encoding, a few hundred
+KB, and resets it between responses instead of setting up a new one.
+
 | Setting | Default | Meaning |
 |---|---|---|
 | `level(n)` | 4 | 0 is none, 9 is smallest and slowest |

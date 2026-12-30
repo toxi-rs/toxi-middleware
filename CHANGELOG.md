@@ -18,6 +18,7 @@ which remains the full documentation hub.
 
 ### Changed
 
+- `Compress` is faster on small responses: each thread keeps its gzip and deflate encoders and resets them between responses rather than setting up a new one every time, and a request that accepts no compression goes through without an extra allocation.
 - Every layer answers `http::Response<Body>` and takes any inner service whose response is a `Response` or an `http::Response<B>` and whose error converts into a boxed error, so tower-http layers sit above or below them in one `ServiceBuilder`, around a `Router`.
 - **Breaking:** the request id is stored in request extensions as `RequestId` instead of `String`.
 - **Breaking:** `CacheMiddleware` takes a `ToxiRequest` and is `Clone`, so it can sit anywhere in a stack.
