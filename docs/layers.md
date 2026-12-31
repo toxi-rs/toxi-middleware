@@ -210,9 +210,10 @@ let _tuned = CompressLayer::new().level(1).min_size(4096);
 `CompressLayer` is the layer; `Compress` is the same thing as a service you
 can wrap around a router directly.
 
-`CompressLayer::new().each_route()` applies the same settings to the
-routes registered after `router.layer(..)` and to nothing else, so routes
-that never return large bodies do no extra work:
+`CompressLayer::new().each_route()` applies the same settings route by
+route. Given to `router.route_layer(..)` it wraps the routes registered
+after it and nothing else, so routes that never return large bodies do no
+extra work:
 
 ```rust
 use toxi_core::{Response, Result, Router};
@@ -222,7 +223,7 @@ use toxi_middleware::CompressLayer;
 # async fn report() -> Result<Response> { Ok(Response::text("...")) }
 let mut router = Router::new();
 router.get("/health", health);
-let mut router = router.layer(CompressLayer::new().each_route());
+let mut router = router.route_layer(CompressLayer::new().each_route());
 router.get("/report", report);
 ```
 

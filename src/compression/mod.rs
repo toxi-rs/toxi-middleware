@@ -171,9 +171,10 @@ impl CompressLayer {
 }
 
 impl CompressLayer {
-    /// The same settings, applied route by route: only routes registered
-    /// after `router.layer(..)` are wrapped, and the rest of the router
-    /// does no extra work. See [`CompressRoutes`].
+    /// The same settings, applied route by route: given to
+    /// `router.route_layer(..)`, only routes registered after it are
+    /// wrapped, and the rest of the router does no extra work. See
+    /// [`CompressRoutes`].
     pub fn each_route(self) -> CompressRoutes {
         CompressRoutes { level: self.level, min_size: self.min_size }
     }

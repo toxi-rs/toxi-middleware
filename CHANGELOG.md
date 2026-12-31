@@ -16,6 +16,7 @@ which remains the full documentation hub.
 
 ### Changed
 
+- The `CompressLayer::each_route` docs use `Router::route_layer` (toxi-core 4.0.1), which wraps only the routes registered after it. On `Router::layer` it wraps the whole router.
 - A `csrf_token` cookie that does not look like a token Toxi issued is replaced with a new one.
 
 ## 4.0.0 - 2026-12-18

@@ -13,8 +13,9 @@ use toxi_core::ToxiRequest;
 
 use super::{negotiate, shrink};
 
-/// [`CompressLayer`](super::CompressLayer) for the routes registered after
-/// it, made with [`CompressLayer::each_route`](super::CompressLayer::each_route).
+/// [`CompressLayer`](super::CompressLayer) for chosen routes, made with
+/// [`CompressLayer::each_route`](super::CompressLayer::each_route). Give it
+/// to `Router::route_layer` and it wraps the routes registered after it.
 ///
 /// ```rust
 /// use toxi_core::{Response, Result, Router};
@@ -24,7 +25,7 @@ use super::{negotiate, shrink};
 /// # async fn report() -> Result<Response> { Ok(Response::text("...")) }
 /// let mut router = Router::new();
 /// router.get("/health", health); // never compressed, no extra work
-/// let mut router = router.layer(CompressLayer::new().each_route());
+/// let mut router = router.route_layer(CompressLayer::new().each_route());
 /// router.get("/report", report); // compressed when the client asks
 /// ```
 #[derive(Clone)]
@@ -82,7 +83,7 @@ mod tests {
     async fn only_routes_after_the_layer_are_compressed() {
         let mut router = Router::new();
         router.get("/before", big);
-        let mut router = router.layer(CompressLayer::new().each_route());
+        let mut router = router.route_layer(CompressLayer::new().each_route());
         router.get("/after", big);
 
         let before = get(&router, "/before", true).await;
