@@ -67,6 +67,21 @@ async fn a_peer_address_in_extensions_is_the_fallback() {
 }
 
 #[tokio::test]
+async fn new_keys_on_the_peer_address_toxi_attaches() {
+    let svc = RateLimitLayer::new(config(1)).layer(service_fn(ok));
+    let peer = |ip: [u8; 4]| {
+        let mut req = from(Some("198.51.100.9"));
+        req.extensions_mut()
+            .insert(toxi_core::PeerAddr::from(std::net::SocketAddr::from((ip, 5000))));
+        req
+    };
+    // a forwarded header means nothing without trusted_header
+    assert_eq!(svc.clone().oneshot(peer([10, 0, 0, 1])).await.unwrap().status(), 200);
+    assert_eq!(svc.clone().oneshot(peer([10, 0, 0, 1])).await.unwrap().status(), 429);
+    assert_eq!(svc.oneshot(peer([10, 0, 0, 2])).await.unwrap().status(), 200);
+}
+
+#[tokio::test]
 async fn a_shared_limiter_keeps_scopes_apart() {
     let shared = Arc::new(RateLimiter::new(config(1)));
     let key = |_: &ToxiRequest| Some("me".to_string());

@@ -171,9 +171,10 @@ let service = ServiceBuilder::new()
 A client over the limit gets `429 Too Many Requests` with `retry-after`
 in seconds. Only name a header your proxy always sets; clients can send
 any header. To limit by something else, such as an API key, use
-`RateLimitLayer::by_key(config, |req| ...)`. Toxi's server does not attach
-the peer address to requests, so without a header or a key every caller
-shares one allowance.
+`RateLimitLayer::by_key(config, |req| ...)`. When clients reach the server
+directly, with no proxy in front, `RateLimitLayer::new(config)` limits per
+client IP, taken from the connection. A header or key that is missing
+falls back to that address too.
 
 ### Rate limit inside a handler
 

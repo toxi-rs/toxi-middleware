@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use http::{HeaderName, HeaderValue};
-use toxi_core::{Error, ToxiRequest};
+use toxi_core::{Error, PeerAddr, ToxiRequest};
 use tower::{Layer, Service};
 
 use super::{RateLimitConfig, RateLimiter};
@@ -22,17 +22,20 @@ type KeyFn = Arc<dyn Fn(&ToxiRequest) -> Option<String> + Send + Sync>;
 ///
 /// Who counts as one client is up to you:
 ///
+/// - [`RateLimitLayer::new`] keys on the address of the connection, the
+///   [`PeerAddr`](toxi_core::PeerAddr) Toxi's server puts on every
+///   request. Right when clients reach the server directly.
 /// - [`RateLimitLayer::trusted_header`] takes the client IP from a header
 ///   your reverse proxy sets, such as `x-real-ip` or `x-forwarded-for`
 ///   (the last address in the list, the one your proxy added).
 /// - [`RateLimitLayer::by_key`] takes any closure over the request: an API
 ///   key, a user id from a session, a tenant.
 ///
-/// When neither gives a key, a `SocketAddr` in the request extensions is
-/// used if something put one there. Toxi's own server does not attach the
-/// peer address, so without a proxy header every unidentified request
-/// shares a single allowance. Only trust a header your proxy always
-/// overwrites; a client can send any header it likes.
+/// When the header or closure gives no key, the connection's address is
+/// used instead. Behind a proxy that address is the proxy's, so every
+/// request without the header shares the proxy's allowance. All requests
+/// over unix sockets share one allowance too. Only trust a header your
+/// proxy always overwrites; a client can send any header it likes.
 ///
 /// ```rust
 /// use toxi_middleware::{RateLimitConfig, RateLimitLayer, ServiceBuilder};
@@ -43,10 +46,10 @@ type KeyFn = Arc<dyn Fn(&ToxiRequest) -> Option<String> + Send + Sync>;
 /// router.get("/", hello);
 ///
 /// let service = ServiceBuilder::new()
-///     .layer(RateLimitLayer::trusted_header(
-///         RateLimitConfig { requests_per_minute: 120, requests_per_hour: None },
-///         "x-real-ip",
-///     ))
+///     .layer(RateLimitLayer::new(RateLimitConfig {
+///         requests_per_minute: 120,
+///         requests_per_hour: None,
+///     }))
 ///     .service(router);
 /// # let _ = service;
 /// ```
@@ -58,6 +61,13 @@ pub struct RateLimitLayer {
 }
 
 impl RateLimitLayer {
+    /// Limit per client address: the IP of the connection the request came
+    /// in on. Use this when clients connect to the server directly; behind
+    /// a proxy, use [`trusted_header`](Self::trusted_header).
+    pub fn new(config: RateLimitConfig) -> Self {
+        Self::by_key(config, |_| None)
+    }
+
     /// Limit per client IP, read from `header`.
     ///
     /// For a list such as `x-forwarded-for` the last entry is used. A port
@@ -101,8 +111,16 @@ impl RateLimitLayer {
 
     fn key_for(&self, req: &ToxiRequest) -> String {
         (self.key)(req)
+            .or_else(|| req.extensions().get::<PeerAddr>().map(peer_key))
             .or_else(|| req.extensions().get::<SocketAddr>().map(|a| a.ip().to_string()))
             .unwrap_or_else(|| "unknown".to_string())
+    }
+}
+
+fn peer_key(peer: &PeerAddr) -> String {
+    match peer.ip() {
+        Some(ip) => ip.to_string(),
+        None => "unix".to_string(),
     }
 }
 

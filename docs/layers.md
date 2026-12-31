@@ -321,6 +321,9 @@ use toxi_middleware::{RateLimitConfig, RateLimitLayer, RateLimiter};
 
 let config = RateLimitConfig { requests_per_minute: 60, requests_per_hour: None };
 
+// client IP from the connection, for a server clients reach directly
+let _by_peer = RateLimitLayer::new(config.clone());
+
 // client IP from a header your proxy sets
 let _by_ip = RateLimitLayer::trusted_header(config.clone(), "x-forwarded-for");
 
@@ -343,9 +346,11 @@ such as `x-forwarded-for` it takes the last entry, the one your proxy
 added, and drops a port after the address. Only name a header your proxy
 always overwrites, since a client can send any header it likes.
 
-When there is no key, a `SocketAddr` in the request extensions is used if
-something put one there. Toxi's server does not attach the peer address,
-so without a header or key all such requests share one allowance.
+`new` keys on the address of the connection, which Toxi's server attaches
+to every request. `trusted_header` and `by_key` fall back to it when they
+find no key. Behind a proxy that address is the proxy's, so requests
+missing the header share the proxy's allowance. Requests over a unix
+socket all share one allowance.
 
 `with_limiter` counts in a limiter you built, for example one made with
 `with_db`, or one a handler also checks.

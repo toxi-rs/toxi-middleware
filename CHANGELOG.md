@@ -9,6 +9,7 @@ which remains the full documentation hub.
 ### Added
 
 - `RateLimitLayer` rate limits every route under it, per client. The client is the IP in a header your proxy sets (`RateLimitLayer::trusted_header`) or any key a closure picks (`RateLimitLayer::by_key`). A client over the limit gets `429` with `retry-after`.
+- `RateLimitLayer::new` keys on the client address of the connection (`toxi_core::PeerAddr`, on every request from toxi-core 4.0.1), and `trusted_header` and `by_key` fall back to it when they find no key. Needs toxi-core 4.0.1.
 - `RateLimiter::try_acquire`, like `check` but a refusal says how long to wait.
 - `CsrfToken`, the request's CSRF token for a handler to render into the page, with `hidden_input()` for forms.
 - `CsrfLayer` accepts the token from a `csrf_token` form field, urlencoded or multipart, as well as the `x-csrf-token` header. The cookie stays `HttpOnly`.
